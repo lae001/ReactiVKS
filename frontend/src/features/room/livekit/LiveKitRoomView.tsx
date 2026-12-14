@@ -29,6 +29,10 @@ import { RoomShell } from './RoomShell';
 /** Сколько ждать подключения, прежде чем считать, что оно не состоялось (страховка от «вечного» ожидания) */
 const CONNECT_WATCHDOG_MS = 20_000;
 
+// На локальном стенде быстрее переходим к повторному входу при зависании ICE.
+// Повторная попытка и внешние серверы сохраняют стандартный таймаут LiveKit.
+const LOCAL_RELOAD_OPTIONS = { peerConnectionTimeout: 5_000 };
+
 export interface RoomConnection {
   url: string;
   token: string;
@@ -158,6 +162,12 @@ export function LiveKitRoomView({
       serverUrl={connection.url}
       token={connection.token}
       connect
+      connectOptions={
+        retryAfterReload &&
+        /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url)
+          ? LOCAL_RELOAD_OPTIONS
+          : undefined
+      }
       video={devices.camera}
       audio={devices.mic}
       options={options}

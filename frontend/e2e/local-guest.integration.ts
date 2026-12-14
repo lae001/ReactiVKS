@@ -45,6 +45,69 @@ async function expectRemoteMedia(page: Page) {
   await expectRemoteAudio(page, 'организатор');
 }
 
+test('после серии быстрых обновлений гость остаётся в той же ВК со звуком и видео', async ({
+  page,
+}) => {
+  await joinGuest(page);
+  const self = page.locator('[data-lk-local-participant="true"][data-participant-identity]');
+  const identity = await self.getAttribute('data-participant-identity');
+  expect(identity).toBeTruthy();
+  await expectRemoteMedia(page);
+
+  // Первые четыре входа прерываем сразу после появления комнаты, не ожидая готовности WebRTC.
+  for (let i = 0; i < 5; i++) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('lk-state').waitFor({ state: 'attached', timeout: 10_000 });
+  }
+  await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 25_000,
+  });
+  await expect(self).toHaveAttribute('data-participant-identity', identity!);
+  await expectRemoteMedia(page);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
+});
+
+test('после обновления нет запроса выключенного микрофона и повторных запросов включённого', async ({
+  page,
+}) => {
+  await joinGuest(page);
+  const mic = page.getByRole('button', { name: 'Микрофон', exact: true });
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+
+  // Считаем вызовы API в новом документе, не подменяя разрешения браузера.
+  await page.addInitScript(() => {
+    const open = MediaDevices.prototype.getUserMedia;
+    const counters = Object.assign(window, { micRequests: 0 });
+    MediaDevices.prototype.getUserMedia = function (constraints) {
+      if (constraints?.audio) counters.micRequests++;
+      return open.call(this, constraints);
+    };
+  });
+  await page.reload();
+  await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 25_000,
+  });
+  await expectRemoteMedia(page);
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  const requests = () =>
+    page.evaluate(() => (window as Window & { micRequests?: number }).micRequests);
+  expect(await requests()).toBe(0);
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  expect(await requests()).toBe(1);
+  await page.reload();
+  await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 25_000,
+  });
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  await expectRemoteMedia(page);
+  expect(await requests()).toBe(1);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+});
+
 test('гость подключается к локальной встрече, принимает видео и звук и передаёт видео', async ({
   page,
 }) => {

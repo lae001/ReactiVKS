@@ -9,6 +9,7 @@ import { LiveKitRoomView } from './LiveKitRoomView';
 // Само видео не нужно: проверяются экраны после выхода из комнаты. Подмена LiveKitRoom отдает наружу
 // обработчики, чтобы тест мог «подключить» и «отключить» комнату по причине.
 const handlers: {
+  connectOptions?: { peerConnectionTimeout: number };
   video?: boolean;
   audio?: boolean;
   onConnected?: () => void;
@@ -35,13 +36,18 @@ const guest: RoomEntry = {
 };
 const organizer: RoomEntry = { ...guest, role: 'organizer', inviteCode: undefined };
 
-function renderView(entry: RoomEntry, retryAfterReload = false, onReconnect = vi.fn()) {
+function renderView(
+  entry: RoomEntry,
+  retryAfterReload = false,
+  onReconnect = vi.fn(),
+  url = 'ws://x',
+) {
   return render(
     <MemoryRouter>
       <LiveKitRoomView
         meeting={meeting}
         entry={entry}
-        connection={{ url: 'ws://x', token: 't' }}
+        connection={{ url, token: 't' }}
         onReconnect={onReconnect}
         retryAfterReload={retryAfterReload}
       />
@@ -104,6 +110,16 @@ describe('ожидание первого подключения', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ['ws://127.0.0.1:7880', true, 5000],
+    ['ws://localhost:7880', true, 5000],
+    ['ws://localhost:7880', false, undefined],
+    ['wss://localhost.example.org', true, undefined],
+  ] as const)('таймаут при подключении к %s, восстановление %s', (url, retry, timeout) => {
+    renderView(guest, retry, vi.fn(), url);
+    expect(handlers.connectOptions?.peerConnectionTimeout).toBe(timeout);
   });
 
   it('через 20 секунд без подключения предлагает повторить вход', () => {

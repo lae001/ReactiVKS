@@ -10,6 +10,7 @@ import type { RoomEntry } from '@/shared/lib/room-entry';
 import { RoomShell } from './RoomShell';
 
 const lk = vi.hoisted(() => ({
+  state: 'connected',
   participants: [] as unknown[],
   messages: [] as unknown[],
   send: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('@livekit/components-react', () => ({
     else lk.onSync = onMessage;
     return { send: vi.fn(), isSending: false, message: undefined };
   },
-  useConnectionState: () => 'connected',
+  useConnectionState: () => lk.state,
   useChat: () => ({ chatMessages: lk.messages, send: lk.send, isSending: false }),
   useLocalParticipant: () => ({
     localParticipant: {
@@ -40,7 +41,7 @@ vi.mock('@livekit/components-react', () => ({
     isMicrophoneEnabled: true,
     isCameraEnabled: true,
   }),
-  useRoomContext: () => ({ disconnect: lk.disconnect }),
+  useRoomContext: () => ({ state: lk.state, disconnect: lk.disconnect }),
   RoomAudioRenderer: () => null,
 }));
 vi.mock('./RoomGallery', () => ({
@@ -106,6 +107,7 @@ function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
 }
 
 beforeEach(() => {
+  lk.state = 'connected';
   lk.participants = [
     person(
       'p_org',
@@ -121,6 +123,23 @@ beforeEach(() => {
   lk.publishData.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe('обновление во время входа', () => {
+  it('отменяет незавершённое подключение при выгрузке страницы, но не при её сохранении в кэше', () => {
+    lk.state = 'connecting';
+    renderShell(guestEntry);
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    expect(lk.disconnect).not.toHaveBeenCalled();
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    expect(lk.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('отключение уже подключённой комнаты оставляет LiveKit', () => {
+    renderShell(guestEntry);
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    expect(lk.disconnect).not.toHaveBeenCalled();
+  });
+});
 
 describe('шапка комнаты', () => {
   it('«Идет анализ эмоций» только пока в комнате есть агент', () => {
