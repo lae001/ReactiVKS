@@ -48,6 +48,18 @@ export function isConnectionLost(error: unknown): error is ConnectionError {
   return error instanceof ConnectionError && !isCancelledConnect(error);
 }
 
+/** После UNKNOWN_REASON LiveKit отклоняет connect() с более точной причиной. */
+export function connectionErrorDetail(error: ConnectionError): string {
+  // В этой версии SDK таймаут ICE попадает в общий InternalError.
+  if (
+    error.reason === ConnectionErrorReason.InternalError &&
+    error.message === 'could not establish pc connection'
+  ) {
+    return 'WEBRTC_TIMEOUT';
+  }
+  return error.reasonName;
+}
+
 /**
  * Отключение, которое пришло раньше, чем комната подключилась, по инициативе клиента: это отмена
  * попытки (см. `isCancelledConnect`), а не выход пользователя.
@@ -88,7 +100,10 @@ export function roomEndText(
     case 'connect_failed':
       return {
         title: 'Не удалось подключиться к встрече',
-        text: 'Видеосоединение не установлено. Попробуйте подключиться снова. Если ошибка повторится, откройте приглашение в другом браузере или сообщите организатору код ошибки.',
+        text:
+          end.detail === 'WEBRTC_TIMEOUT'
+            ? 'Видеосервер ответил, но установить соединение для звука и видео не удалось. Попробуйте подключиться снова или проверьте, что открыли актуальную ссылку на встречу.'
+            : 'Видеосоединение не установлено. Попробуйте подключиться снова. Если ошибка повторится, откройте приглашение в другом браузере или сообщите организатору код ошибки.',
         detail: end.detail ?? 'CONNECT_FAILED',
       };
     case 'lost':

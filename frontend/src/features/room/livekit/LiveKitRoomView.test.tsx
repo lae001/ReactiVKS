@@ -35,14 +35,15 @@ const guest: RoomEntry = {
 };
 const organizer: RoomEntry = { ...guest, role: 'organizer', inviteCode: undefined };
 
-function renderView(entry: RoomEntry) {
+function renderView(entry: RoomEntry, retryAfterReload = false, onReconnect = vi.fn()) {
   return render(
     <MemoryRouter>
       <LiveKitRoomView
         meeting={meeting}
         entry={entry}
         connection={{ url: 'ws://x', token: 't' }}
-        onReconnect={() => undefined}
+        onReconnect={onReconnect}
+        retryAfterReload={retryAfterReload}
       />
     </MemoryRouter>,
   );
@@ -121,6 +122,34 @@ describe('ожидание первого подключения', () => {
     act(() => vi.advanceTimersByTime(21_000));
     expect(screen.getByText(/ServerUnreachable/)).toBeVisible();
     expect(screen.queryByText(/служебные данные/)).not.toBeInTheDocument();
+  });
+
+  it('уточняет UNKNOWN_REASON по ошибке подключения LiveKit', () => {
+    renderView(guest);
+    act(() => handlers.onDisconnected?.(DisconnectReason.UNKNOWN_REASON));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    expect(screen.getByText(/WEBRTC_TIMEOUT/)).toBeVisible();
+    expect(screen.queryByText(/UNKNOWN_REASON/)).not.toBeInTheDocument();
+  });
+
+  it('после обновления вкладки при таймауте WebRTC запрашивает новое подключение', () => {
+    const reconnect = vi.fn();
+    renderView(guest, true, reconnect);
+    act(() => handlers.onDisconnected?.(DisconnectReason.UNKNOWN_REASON));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    expect(screen.getByRole('heading', { name: /Восстанавливаем соединение/ })).toBeVisible();
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('не возвращает удалённого гостя при запоздалой ошибке транспорта', () => {
+    const reconnect = vi.fn();
+    renderView(guest, true, reconnect);
+    act(() => handlers.onDisconnected?.(DisconnectReason.PARTICIPANT_REMOVED));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
   });
 
   it('после удаления таймер не предлагает повторный вход', () => {

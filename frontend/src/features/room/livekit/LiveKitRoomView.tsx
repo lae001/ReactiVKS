@@ -14,6 +14,7 @@ import { Button } from '@/shared/ui/button';
 import { RoomMessage } from '../RoomMessage';
 
 import {
+  connectionErrorDetail,
   describeDisconnect,
   isAbortedBeforeConnect,
   isConnectionLost,
@@ -53,12 +54,15 @@ export function LiveKitRoomView({
   entry,
   connection,
   onReconnect,
+  retryAfterReload = false,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
   connection: RoomConnection;
   /** Запросить новый токен (rejoin или вход организатора) для «Подключиться снова» */
   onReconnect: () => void;
+  /** Только первая попытка после обновления вкладки. */
+  retryAfterReload?: boolean;
 }) {
   const [end, setEnd] = useState<RoomEnd | null>(null);
   // Комната на весь экран: страница под ней не прокручивается (на экранах выхода прокрутка возвращается)
@@ -85,6 +89,14 @@ export function LiveKitRoomView({
     return () => window.clearTimeout(timer);
   }, [connection.token, end]);
 
+  const retrying =
+    retryAfterReload && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
+  useEffect(() => {
+    if (!retrying) return;
+    const timer = window.setTimeout(onReconnect, 1000);
+    return () => window.clearTimeout(timer);
+  }, [retrying, onReconnect]);
+
   // Выбор из лобби: те же устройства, что гость проверял перед входом
   const options = useMemo<RoomOptions>(() => {
     const prefs = loadDevicePrefs();
@@ -108,6 +120,15 @@ export function LiveKitRoomView({
         <Link to={exit.to}>{exit.label}</Link>
       </Button>
     );
+    if (retrying) {
+      return (
+        <RoomMessage
+          title="Восстанавливаем соединение…"
+          text="После обновления страницы связь не восстановилась. Пробуем подключиться ещё раз."
+          action={exitButton}
+        />
+      );
+    }
     return (
       <RoomMessage
         title={title}
@@ -162,7 +183,16 @@ export function LiveKitRoomView({
         // отказ камеры или микрофона – не обрыв: встреча идет, причину показывает onMediaDeviceFailure
         if (isConnectionLost(error)) {
           const kind = connected.current ? 'lost' : 'connect_failed';
-          setEnd((prev) => prev ?? { kind, detail: error.reasonName });
+          const detail = connectionErrorDetail(error);
+          setEnd((prev) => {
+            if (
+              prev?.kind === 'connect_failed' &&
+              (!prev.detail || prev.detail === 'UNKNOWN_REASON')
+            ) {
+              return { kind: 'connect_failed', detail };
+            }
+            return prev ?? { kind, detail };
+          });
         }
       }}
       onMediaDeviceFailure={(failure, kind) => setDeviceNotice(deviceFailureText(failure, kind))}

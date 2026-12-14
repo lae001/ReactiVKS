@@ -34,6 +34,11 @@ async function fetchConnection(meeting: LiveKitMeeting, entry: RoomEntry): Promi
 export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; entry: RoomEntry }) {
   // каждый номер попытки – новый запрос токена
   const [attempt, setAttempt] = useState(0);
+  const [reloaded] = useState(() => {
+    const navigation = performance.getEntriesByType?.('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    return navigation?.type === 'reload' && new URL(navigation.name).pathname === location.pathname;
+  });
   const problem = describeWebRtcProblem(checkWebRtcSupport());
   const query = useQuery({
     enabled: !problem,
@@ -113,6 +118,7 @@ export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; e
       meeting={meeting}
       entry={entry}
       connection={query.data}
+      retryAfterReload={reloaded && attempt === 0}
       onReconnect={() => setAttempt((n) => n + 1)}
     />
   );

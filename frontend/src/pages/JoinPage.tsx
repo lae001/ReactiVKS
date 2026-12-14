@@ -163,8 +163,9 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
         // вернулись прежним участником: его имя и согласие остаются теми, что записаны на сервере
         displayName: reused?.displayName ?? displayName.trim(),
         consent: reused?.consent ?? (info.consent_notice ? (consent ?? 'denied') : 'not_required'),
-        cameraOn: media.cameraOn,
-        micOn: media.micOn,
+        // Если лобби уже получило отказ, включить устройство можно вручную в комнате.
+        cameraOn: media.cameraOn && media.cameraStatus !== 'unavailable',
+        micOn: media.micOn && media.micStatus !== 'unavailable',
         inviteCode,
         participantId: result.participant_id,
         meeting: result.meeting,

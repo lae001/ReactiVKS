@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { expectRemoteAudio, TRACK_PEER_CONNECTIONS } from './media-helpers';
 
@@ -23,9 +23,7 @@ test('без WebRTC видны причина и действия вместо �
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('гость подключается к локальной встрече, принимает видео и звук и передаёт видео', async ({
-  page,
-}) => {
+async function joinGuest(page: Page) {
   await page.addInitScript(TRACK_PEER_CONNECTIONS);
   await page.goto(localInvite());
   const name = page.getByLabel('Как вас представить');
@@ -37,11 +35,21 @@ test('гость подключается к локальной встрече, 
   await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
     timeout: 20_000,
   });
+}
+
+async function expectRemoteMedia(page: Page) {
   const video = page.locator('[data-lk-local-participant="false"] video').first();
   await expect
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15_000 })
     .toBeGreaterThan(0);
   await expectRemoteAudio(page, 'организатор');
+}
+
+test('гость подключается к локальной встрече, принимает видео и звук и передаёт видео', async ({
+  page,
+}) => {
+  await joinGuest(page);
+  await expectRemoteMedia(page);
   await expect
     .poll(
       () =>
@@ -61,4 +69,40 @@ test('гость подключается к локальной встрече, 
     .toBeGreaterThan(5);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
+});
+
+test('обновление вкладки без камеры сохраняет участника и восстанавливает звук и видео', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const open = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = async function (constraints) {
+      if (constraints?.video) throw new DOMException('Нет камеры', 'NotFoundError');
+      return open.call(this, constraints);
+    };
+  });
+  await joinGuest(page);
+  const self = page.locator('[data-lk-local-participant="true"][data-participant-identity]');
+  await expect(page.getByRole('button', { name: 'Камера', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  const identity = await self.getAttribute('data-participant-identity');
+  expect(identity).toBeTruthy();
+  await expectRemoteMedia(page);
+  await page.reload();
+  await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 20_000,
+  });
+  await expect(self).toHaveAttribute('data-participant-identity', identity!);
+  await expect(page.getByRole('button', { name: 'Камера', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.getByRole('button', { name: 'Микрофон', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expectRemoteMedia(page);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 });

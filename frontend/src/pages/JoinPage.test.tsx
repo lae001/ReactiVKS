@@ -93,6 +93,17 @@ describe('лобби участника', () => {
     expect(router.state.location.state).toMatchObject({ consent: 'not_required' });
   });
 
+  it('после запрета камеры входит с выключенной камерой и доступным микрофоном', async () => {
+    installFakeMediaDevices({ fail: { video: 'NotAllowedError' } });
+    const user = userEvent.setup();
+    const router = renderLobby('demonoanal');
+    await screen.findByText(/не дал доступ к камере/);
+    await user.type(screen.getByLabelText('Как вас представить'), 'Нина');
+    await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/room/m-noanal'));
+    expect(router.state.location.state).toMatchObject({ cameraOn: false, micOn: true });
+  });
+
   it('встреча еще не началась – ожидание', async () => {
     const user = userEvent.setup();
     renderLobby('demolater2');

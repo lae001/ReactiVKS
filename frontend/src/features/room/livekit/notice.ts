@@ -28,6 +28,6 @@ export function deviceFailureText(
     case MediaDeviceFailure.DeviceInUse:
       return `${thing} занят${kind === 'videoinput' ? 'а' : ''} другим приложением.`;
     default:
-      return `Не удалось включить ${kind === 'videoinput' ? 'камеру' : 'микрофон'}.`;
+      return `Не удалось включить ${kind === 'videoinput' ? 'камеру' : 'микрофон'}. Проверьте доступ к ${what} в настройках сайта и попробуйте снова.`;
   }
 }
