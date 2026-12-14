@@ -2,6 +2,19 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
+    <!-- Фон комнаты до загрузки React и основного CSS. Запасной цвет совпадает с --room. -->
+    <style>
+      html[data-room-boot],
+      html[data-room-boot] body {
+        background-color: var(--room, #121a20);
+        color-scheme: dark;
+      }
+    </style>
+    <script>
+      if (/^\/room\/[^/]+\/?$/i.test(location.pathname)) {
+        document.documentElement.dataset.roomBoot = '';
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0B5563" />

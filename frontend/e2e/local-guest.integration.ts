@@ -64,6 +64,39 @@ test('превью не сдвигается, индикатор камеры у
   expect(Math.abs((await top()) - before)).toBeLessThan(1);
 });
 
+test('комната тёмная до загрузки React и при проверке сессии, после перехода к входу фон светлый', async ({
+  page,
+}) => {
+  // interactive наступает после разбора HTML, до запуска отложенного модуля приложения.
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') {
+        document.documentElement.dataset.initialBackground = getComputedStyle(
+          document.documentElement,
+        ).backgroundColor;
+      }
+    });
+  });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/auth/refresh', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const roomColor = 'rgb(18, 26, 32)';
+  try {
+    await page.goto(new URL('/room/test', localInvite()).href);
+    await expect(page.locator('html')).toHaveAttribute('data-initial-background', roomColor);
+    await expect(page.getByRole('status')).toHaveCSS('background-color', roomColor);
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 247, 248)');
+});
+
 async function joinGuest(page: Page) {
   await page.addInitScript(TRACK_PEER_CONNECTIONS);
   await page.goto(localInvite());
