@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { meetingsApi } from '@/shared/api/meetings';
 import { ApiError } from '@/shared/api/problem';
 import type { RoomEntry } from '@/shared/lib/room-entry';
+import { installFakeMediaDevices } from '@/test/fake-media';
 
 import { LiveKitRoomPage } from './LiveKitRoomPage';
 
@@ -55,13 +56,25 @@ function renderPage(entry: RoomEntry) {
   );
 }
 
-beforeEach(() => vi.spyOn(meetingsApi, 'listParticipants').mockResolvedValue([]));
+beforeEach(() => {
+  installFakeMediaDevices();
+  vi.spyOn(meetingsApi, 'listParticipants').mockResolvedValue([]);
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const fail = (status: number, code: string) =>
   new ApiError({ status, code, message: code, requestId: 'r' });
 
 describe('токен комнаты', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('прямой вход без WebRTC не запрашивает токен', () => {
+    vi.stubGlobal('RTCPeerConnection', undefined);
+    const join = vi.spyOn(meetingsApi, 'joinAsOrganizer');
+    renderPage(organizer);
+    expect(screen.getByText(/WebRTC.*режиме блокировки/)).toBeVisible();
+    expect(join).not.toHaveBeenCalled();
+  });
 
   it('гость: каждый вход в комнату – rejoin по Participant-токену (удаленный не вернется перезагрузкой)', async () => {
     const rejoin = vi.spyOn(meetingsApi, 'rejoin').mockResolvedValue(joinResult('tok-rejoin'));

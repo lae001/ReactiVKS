@@ -5,6 +5,7 @@ export type RoomEnd =
   | { kind: 'removed' }
   | { kind: 'meeting_ended' }
   | { kind: 'duplicate' }
+  | { kind: 'connect_failed'; detail?: string }
   | { kind: 'lost'; /** Техническая причина для экрана и журнала дефектов */ detail?: string };
 
 /**
@@ -43,7 +44,7 @@ export function isCancelledConnect(error: unknown): boolean {
  * продолжается без камеры или микрофона, а причину показывает `onMediaDeviceFailure`. Поэтому обрывом
  * считается только настоящая ошибка подключения, кроме отмены самой попытки.
  */
-export function isConnectionLost(error: unknown): boolean {
+export function isConnectionLost(error: unknown): error is ConnectionError {
   return error instanceof ConnectionError && !isCancelledConnect(error);
 }
 
@@ -83,6 +84,12 @@ export function roomEndText(
       return {
         title: 'Вы вошли с другого устройства',
         text: 'С вашим именем в эту встречу вошли еще раз (другая вкладка или устройство), поэтому здесь связь закрыта.',
+      };
+    case 'connect_failed':
+      return {
+        title: 'Не удалось подключиться к встрече',
+        text: 'Видеосоединение не установлено. Попробуйте подключиться снова. Если ошибка повторится, откройте приглашение в другом браузере или сообщите организатору код ошибки.',
+        detail: end.detail ?? 'CONNECT_FAILED',
       };
     case 'lost':
       return {

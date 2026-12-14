@@ -17,6 +17,18 @@ describe('лобби участника', () => {
   beforeEach(() => void installFakeMediaDevices());
   afterEach(() => vi.unstubAllGlobals());
 
+  it('без WebRTC можно скопировать приглашение без запроса доступа к устройствам', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('RTCPeerConnection', undefined);
+    renderLobby('demoactive');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/WebRTC.*Lockdown Mode/);
+    expect(screen.queryByLabelText('Как вас представить')).not.toBeInTheDocument();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Копировать ссылку' }));
+    expect(await navigator.clipboard.readText()).toBe(window.location.origin + '/j/demoactive');
+    expect(screen.getByRole('button', { name: 'Проверить снова' })).toBeVisible();
+  });
+
   it('без явного выбора согласия войти нельзя', async () => {
     const user = userEvent.setup();
     const router = renderLobby('demoactive');

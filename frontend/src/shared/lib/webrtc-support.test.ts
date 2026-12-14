@@ -12,7 +12,13 @@ describe('проверка поддержки WebRTC', () => {
     expect(describeWebRtcProblem({ ...ok, secureContext: false })).toMatch(/https/);
   });
 
-  it('нет RTCPeerConnection – подсказка про браузер', () => {
-    expect(describeWebRtcProblem({ ...ok, peerConnection: false })).toMatch(/Chrome/);
+  it('нет RTCPeerConnection – объясняем ограничение WebRTC даже при недоступной камере', () => {
+    expect(describeWebRtcProblem({ ...ok, peerConnection: false, getUserMedia: false })).toMatch(
+      /WebRTC.*Safari.*режиме блокировки/,
+    );
+  });
+
+  it('при наличии WebRTC отсутствие getUserMedia объясняем отдельно', () => {
+    expect(describeWebRtcProblem({ ...ok, getUserMedia: false })).toMatch(/камере и микрофону/);
   });
 });

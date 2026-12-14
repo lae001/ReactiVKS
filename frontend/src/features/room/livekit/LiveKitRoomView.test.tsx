@@ -97,6 +97,41 @@ describe('микрофон и камера после обновления ст�
   });
 });
 
+describe('ожидание первого подключения', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('через 20 секунд без подключения предлагает повторить вход', () => {
+    renderView(guest);
+    act(() => vi.advanceTimersByTime(20_000));
+    expect(
+      screen.getByRole('heading', { name: 'Не удалось подключиться к встрече' }),
+    ).toBeVisible();
+    expect(screen.getByText(/CONNECT_TIMEOUT/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Подключиться снова' })).toBeVisible();
+  });
+
+  it('таймер не заменяет причину ранней ошибки, текст SDK не выводится', () => {
+    renderView(guest);
+    act(() => handlers.onError?.(ConnectionError.serverUnreachable('служебные данные')));
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByText(/ServerUnreachable/)).toBeVisible();
+    expect(screen.queryByText(/служебные данные/)).not.toBeInTheDocument();
+  });
+
+  it('после удаления таймер не предлагает повторный вход', () => {
+    renderView(guest);
+    disconnectWith(DisconnectReason.PARTICIPANT_REMOVED);
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
 describe('выход из комнаты: у каждого экрана есть выход наружу', () => {
   it('«Вы вышли»: «Вернуться во встречу» и выход – «К встречам» организатору', () => {
     renderView(organizer);
@@ -115,6 +150,7 @@ describe('выход из комнаты: у каждого экрана ест�
 
   it('«Соединение потеряно»: «Подключиться снова» и выход рядом', () => {
     renderView(guest);
+    act(() => handlers.onConnected?.());
     act(() => handlers.onError?.(ConnectionError.serverUnreachable('нет сервера')));
     expect(screen.getByRole('heading', { name: 'Соединение потеряно' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Подключиться снова' })).toBeVisible();

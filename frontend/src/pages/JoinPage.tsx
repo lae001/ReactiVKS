@@ -23,6 +23,7 @@ import type { RoomEntry } from '@/shared/lib/room-entry';
 import { checkWebRtcSupport, describeWebRtcProblem } from '@/shared/lib/webrtc-support';
 import { Wordmark } from '@/shared/ui/brand';
 import { Button } from '@/shared/ui/button';
+import { CopyLinkButton } from '@/shared/ui/copy-link-button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 
@@ -124,13 +125,29 @@ export function JoinPage() {
     const screen = terminalScreen(`meeting_${info.status}`, info);
     return <LobbyMessage {...screen} />;
   }
+  const problem = describeWebRtcProblem(checkWebRtcSupport());
+  if (problem) {
+    return (
+      <LobbyShell>
+        <main className="flex max-w-lg flex-1 flex-col justify-center gap-4">
+          <h1 className="text-2xl font-semibold tracking-tight">{info.title}</h1>
+          <p role="alert">{problem}</p>
+          <div className="flex flex-wrap gap-3">
+            <Button size="sm" onClick={() => window.location.reload()}>
+              Проверить снова
+            </Button>
+            <CopyLinkButton url={new URL(paths.join(inviteCode), window.location.origin).href} />
+          </div>
+        </main>
+      </LobbyShell>
+    );
+  }
   return <Lobby inviteCode={inviteCode} info={info} />;
 }
 
 function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
   const navigate = useNavigate();
   const media = useLocalMedia();
-  const problem = describeWebRtcProblem(checkWebRtcSupport());
 
   const [displayName, setDisplayName] = useState('');
   const [consent, setConsent] = useState<ConsentChoice | null>(null);
@@ -212,15 +229,6 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
             )}
           </div>
 
-          {problem && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
-            >
-              {problem}
-            </p>
-          )}
-
           <div className="flex flex-col gap-2">
             <Label htmlFor="display-name">Как вас представить</Label>
             <Input
@@ -288,7 +296,7 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
                   {formError}
                 </p>
               )}
-              <Button type="submit" size="lg" disabled={problem !== null || flow.pending}>
+              <Button type="submit" size="lg" disabled={flow.pending}>
                 Войти во встречу
               </Button>
             </>

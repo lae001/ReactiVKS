@@ -76,12 +76,14 @@ export function LiveKitRoomView({
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
   useEffect(() => {
-    connected.current = false;
+    if (end) return;
     const timer = window.setTimeout(() => {
-      if (!connected.current) setEnd({ kind: 'lost', detail: 'CONNECT_TIMEOUT' });
+      if (!connected.current) {
+        setEnd((prev) => prev ?? { kind: 'connect_failed', detail: 'CONNECT_TIMEOUT' });
+      }
     }, CONNECT_WATCHDOG_MS);
     return () => window.clearTimeout(timer);
-  }, [connection.token]);
+  }, [connection.token, end]);
 
   // Выбор из лобби: те же устройства, что гость проверял перед входом
   const options = useMemo<RoomOptions>(() => {
@@ -112,15 +114,9 @@ export function LiveKitRoomView({
         text={text}
         detail={detail}
         action={
-          end.kind === 'lost' || end.kind === 'left' ? (
-            <Button
-              variant="room"
-              onClick={() => {
-                setEnd(null);
-                onReconnect();
-              }}
-            >
-              {end.kind === 'lost' ? 'Подключиться снова' : 'Вернуться во встречу'}
+          end.kind === 'lost' || end.kind === 'connect_failed' || end.kind === 'left' ? (
+            <Button variant="room" onClick={onReconnect}>
+              {end.kind === 'left' ? 'Вернуться во встречу' : 'Подключиться снова'}
             </Button>
           ) : end.kind === 'meeting_ended' && entry.role === 'organizer' ? (
             <Button asChild variant="room">
@@ -156,11 +152,18 @@ export function LiveKitRoomView({
         // очищает RoomShell по кнопке «Выйти»: `CLIENT_INITIATED` приходит и при обновлении страницы (LiveKit
         // отключается по beforeunload), а тогда состояние как раз должно сохраниться.
         if (next.kind === 'meeting_ended' || next.kind === 'removed') clearRoomState(meeting.id);
-        setEnd(next);
+        if (!wasConnected && next.kind === 'lost') {
+          setEnd((prev) => prev ?? { kind: 'connect_failed', detail: next.detail });
+        } else {
+          setEnd(next);
+        }
       }}
       onError={(error) => {
         // отказ камеры или микрофона – не обрыв: встреча идет, причину показывает onMediaDeviceFailure
-        if (isConnectionLost(error)) setEnd({ kind: 'lost', detail: error.message });
+        if (isConnectionLost(error)) {
+          const kind = connected.current ? 'lost' : 'connect_failed';
+          setEnd((prev) => prev ?? { kind, detail: error.reasonName });
+        }
       }}
       onMediaDeviceFailure={(failure, kind) => setDeviceNotice(deviceFailureText(failure, kind))}
       // Размер – инлайном: стили LiveKit (`.lk-room-container`, без слоя) перебивают классы Tailwind.
