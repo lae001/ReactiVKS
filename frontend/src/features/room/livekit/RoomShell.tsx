@@ -11,7 +11,7 @@ import {
 } from '@livekit/components-react';
 import { ConnectionState, MediaDeviceFailure } from 'livekit-client';
 import { X } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { meetingErrorMessage } from '@/features/meetings/errors';
@@ -62,17 +62,28 @@ const clock = (timestamp: number) =>
 export function RoomShell({
   meeting,
   entry,
+  onLeaveRequested,
   deviceNotice,
   onDismissNotice,
   onDeviceNotice,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
+  onLeaveRequested: () => void;
   deviceNotice: string | null;
   onDismissNotice: () => void;
   onDeviceNotice: (text: string) => void;
 }) {
   const room = useRoomContext();
+  // LiveKit начинает слушать pagehide только после подключения. При быстром обновлении
+  // вкладки отменяем ещё незавершённый вход, не очищая историю и выбор устройств.
+  useEffect(() => {
+    function cancelPendingJoin(event: PageTransitionEvent) {
+      if (!event.persisted && room.state === ConnectionState.Connecting) void room.disconnect();
+    }
+    window.addEventListener('pagehide', cancelPendingJoin);
+    return () => window.removeEventListener('pagehide', cancelPendingJoin);
+  }, [room]);
   const navigate = useNavigate();
   const connectionState = useConnectionState();
   const live = useParticipants();
@@ -405,6 +416,7 @@ export function RoomShell({
         unreadChat={notifications.unread}
         onTogglePanel={(tab) => setPanel((current) => (current === tab ? null : tab))}
         onLeave={() => {
+          onLeaveRequested();
           // явный выход: история чата и состояние устройств этой вкладки больше не нужны
           clearRoomState(meeting.id);
           void room.disconnect();

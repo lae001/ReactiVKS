@@ -24,7 +24,7 @@ export function AppLayout() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b bg-card">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-4 md:px-6">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-4 md:px-6 lg:gap-8">
           <NavLink to={paths.meetings} aria-label="ReactiVKS – к списку встреч">
             <Wordmark />
           </NavLink>
@@ -36,13 +36,13 @@ export function AppLayout() {
                 end={end}
                 className={({ isActive }) =>
                   cn(
-                    'inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
+                    'inline-flex h-9 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-3',
                     isActive && 'bg-accent text-accent-foreground',
                   )
                 }
               >
                 <Icon className="size-4" aria-hidden />
-                <span className="hidden sm:inline">{label}</span>
+                <span className="sr-only md:not-sr-only">{label}</span>
               </NavLink>
             ))}
           </nav>

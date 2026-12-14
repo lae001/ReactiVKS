@@ -43,7 +43,13 @@ it('применяет snapshot и обновления по идентифик�
   );
   expect(revoked.participants[0]?.last).toBeNull();
   expect(revoked.participants[0]?.state).toBe('no_consent');
-  expect(reduceEmotions(revoked, update, 'm').participants[0]?.last).toBeNull();
+  const delayedNoFace = reduceEmotions(
+    revoked,
+    { ...update, items: [{ participant_id: 'p', state: 'no_face', ts: update.items[0]!.ts }] },
+    'm',
+  );
+  expect(delayedNoFace.participants[0]?.state).toBe('no_consent');
+  expect(reduceEmotions(delayedNoFace, update, 'm').participants[0]?.last).toBeNull();
 });
 it('игнорирует другую встречу, неизвестный тип и неверные вероятности', () => {
   const initial = reduceEmotions(emptyEmotions(), snapshot, 'm');
@@ -62,4 +68,55 @@ it('сбой ML очищает актуальные эмоции', () => {
   );
   expect(failed.analysis).toBe('unavailable');
   expect(failed.participants[0]?.last).toBeNull();
+});
+
+it('принимает время realtime-service со смещением и сравнивает моменты с точностью сервера', () => {
+  const reading = { ...update.items[0]!, ts: '2026-11-12T10:00:00.123456+00:00' };
+  const initial = reduceEmotions(
+    emptyEmotions(),
+    {
+      ...snapshot,
+      snapshot: {
+        ...snapshot.snapshot,
+        participants: [{ ...snapshot.snapshot.participants[0], last: reading }],
+      },
+    },
+    'm',
+  );
+  expect(initial.participants[0]?.last?.ts).toBe(reading.ts);
+  const withSample = (data: typeof initial, ts: string) =>
+    reduceEmotions(data, { ...update, items: [{ ...reading, ts }] }, 'm');
+  const latest = '2026-11-12T08:00:00.123457-02:00';
+  const live = withSample(initial, latest);
+  expect(live.lastTs).toBe(latest);
+  expect(live.participants[0]?.last?.ts).toBe(latest);
+  const duplicate = withSample(live, '2026-11-12T10:00:00.1234570Z');
+  const older = withSample(duplicate, '2026-11-12T12:00:00.123456+02:00');
+  expect(older.history.p).toEqual([{ ts: latest, confidence: 0.7 }]);
+  expect(older.lastTs).toBe(latest);
+});
+
+it('снимок с кадром без лица сохраняет остальных участников и не рисует вероятности для пустого кадра', () => {
+  const data = reduceEmotions(
+    emptyEmotions(),
+    {
+      ...snapshot,
+      snapshot: {
+        ...snapshot.snapshot,
+        participants: [
+          ...snapshot.snapshot.participants,
+          {
+            participant_id: 'q',
+            role: 'guest',
+            display_name: 'Анна',
+            state: 'no_face',
+            last: { ts: '2026-11-12T10:00:00.123456+00:00' },
+          },
+        ],
+      },
+    },
+    'm',
+  );
+  expect(data.participants.map((p) => p.participant_id)).toEqual(['p', 'q']);
+  expect(data.participants[1]).toMatchObject({ state: 'no_face', last: null });
 });

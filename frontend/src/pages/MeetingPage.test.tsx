@@ -21,7 +21,7 @@ describe('карточка встречи', () => {
     renderApp('/meetings/m-ended', { user: organizer });
     expect(await screen.findByRole('heading', { name: 'Отчет по эмоциям' })).toBeInTheDocument();
     expect(
-      screen.getByRole('img', { name: /График вероятностей эмоций за 47:00/ }),
+      await screen.findByRole('img', { name: /График вероятностей эмоций за 47:00/ }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('list', { name: 'Распределение эмоций за встречу' }),

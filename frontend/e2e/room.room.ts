@@ -1,10 +1,16 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { checkLimitedChannel, prepareChannel } from './limited-channel';
 
-import { expectRemoteAudio, expectRemoteVideo, TRACK_PEER_CONNECTIONS } from './media-helpers';
+import {
+  expectRemoteAudio,
+  expectRemoteVideo,
+  selectedIcePairs,
+  TRACK_PEER_CONNECTIONS,
+} from './media-helpers';
 
 // Организатор и гость в двух контекстах одного Chromium: SPA в режиме VITE_API_MODE=http ходит через
 // прокси Vite в dev-api (127.0.0.1:8002), токены LiveKit выдает dev-api (livekit-server --dev).
-// Запуск: livekit-server --dev --bind 127.0.0.1, pnpm dev:api, затем pnpm test:e2e:room.
+// Запуск: livekit-server --dev --bind 127.0.0.1 --node-ip 127.0.0.1, pnpm dev:api, pnpm test:e2e:room.
 
 const organizer = {
   id: '0192a000-0000-7000-8000-000000000001',
@@ -54,7 +60,7 @@ async function mockAuth(page: Page, signedIn: boolean) {
 
 async function newPage(context: BrowserContext, signedIn: boolean) {
   const page = await context.newPage();
-  await page.addInitScript(TRACK_PEER_CONNECTIONS);
+  await page.addInitScript(TRACK_PEER_CONNECTIONS, process.env.E2E_ICE_RELAY === '1');
   await mockAuth(page, signedIn);
   return page;
 }
@@ -64,9 +70,16 @@ test('режим http: организатор создает и начинает
 }) => {
   const options = { permissions: ['camera', 'microphone'], locale: 'ru-RU' };
   const orgContext = await browser.newContext(options);
-  const guestContext = await browser.newContext(options);
+  const guestContext = await browser.newContext({
+    ...options,
+    viewport: { width: 360, height: 800 },
+  });
   const org = await newPage(orgContext, true);
   const guest = await newPage(guestContext, false);
+  const pages = [org, guest];
+  const channelSessions =
+    process.env.E2E_LIMIT_CHANNEL === '1' ? await Promise.all(pages.map(prepareChannel)) : [];
+  await org.routeWebSocket('**/ws', (socket) => socket.close({ code: 1013 }));
 
   // запросы meeting-service, которые дошли до dev-api через прокси Vite (auth-service не запущен)
   const served: string[] = [];
@@ -131,7 +144,9 @@ test('режим http: организатор создает и начинает
 
   // 7. оба в комнате LiveKit по токенам dev-api: соединение установлено, две плитки у каждого
   for (const page of [org, guest]) {
-    await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected');
+    await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+      timeout: 20_000,
+    });
     await expect(page.getByTestId('lk-gallery')).toHaveAttribute('data-tiles', '2');
   }
 
@@ -140,6 +155,28 @@ test('режим http: организатор создает и начинает
   await expectRemoteVideo(guest, 'Иван Петров');
   await expectRemoteAudio(org, 'Анна Гостева');
   await expectRemoteAudio(guest, 'Иван Петров');
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await guest.getByRole('button', { name: 'Ещё' }).click();
+  await guest.getByRole('menuitem', { name: 'Устройства' }).click();
+  await expect(guest.getByRole('group', { name: 'Выбор устройств' })).toBeVisible();
+  await guest.keyboard.press('Escape');
+  await guest.setViewportSize({ width: 1280, height: 800 });
+
+  if (process.env.E2E_ICE_RELAY === '1') {
+    for (const page of [org, guest]) {
+      const pairs = await selectedIcePairs(page);
+      expect(pairs.length).toBeGreaterThan(0);
+      for (const pair of pairs) {
+        expect(pair.local).toBe('relay');
+        expect(pair.state).toBe('succeeded');
+      }
+    }
+  }
+
+  if (channelSessions.length) {
+    test.setTimeout(300_000);
+    await checkLimitedChannel(pages, channelSessions, test.info());
+  }
 
   // 9. состав и роли берутся из LiveKit (имя в токене, атрибуты vks.*), панель управления по-русски
   const controls = guest.getByRole('contentinfo', { name: 'Управление встречей' });
@@ -177,9 +214,13 @@ test('режим http: организатор создает и начинает
   // у организатора то же через Bearer и ?meeting_id=
   await consentToggle(org).click();
   await expect(consentToggle(org)).toHaveAttribute('aria-pressed', 'true');
-  // панель эмоций – на моке, и это сказано в интерфейсе
+  // Отказ потока эмоций в HTTP-режиме не разрывает соединение с LiveKit.
   await org.getByRole('button', { name: 'Эмоции' }).click();
-  await expect(org.getByRole('note')).toContainText('Демонстрационные данные');
+  await expect(org.getByRole('tabpanel', { name: 'Эмоции' })).toContainText(
+    'Поток эмоций недоступен. Видеосвязь продолжается.',
+  );
+  await expectRemoteVideo(org, 'Анна Гостева');
+  await expectRemoteAudio(org, 'Анна Гостева');
 
   // 12. модерация: выключить микрофон и камеру гостя (REST → LiveKit), каждое с подтверждением
   await org.getByRole('tab', { name: /Участники/ }).click();
@@ -212,12 +253,23 @@ test('режим http: организатор создает и начинает
   await guest.reload();
   await expect(guest.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
 
-  // 14. по ссылке-приглашению гость входит заново как новый участник
+  // 14. По приглашению удалённый гость со старой сессией получает отказ.
   await guest.goto(`/j/${code}`);
   await guest.getByLabel('Как вас представить').fill('Анна Гостева');
   await guest.getByRole('radio', { name: /Разрешаю анализ/ }).check();
   await guest.getByRole('button', { name: 'Войти во встречу' }).click();
-  await expect(guest.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected');
+  await expect(guest.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
+
+  // Организатор продолжает встречу с другим приглашённым участником.
+  const secondGuestContext = await browser.newContext(options);
+  const secondGuest = await newPage(secondGuestContext, false);
+  await secondGuest.goto(`/j/${code}`);
+  await secondGuest.getByLabel('Как вас представить').fill('Новый участник');
+  await secondGuest.getByRole('radio', { name: /Разрешаю анализ/ }).check();
+  await secondGuest.getByRole('button', { name: 'Войти во встречу' }).click();
+  await expect(secondGuest.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 20_000,
+  });
   await expect(org.getByTestId('lk-gallery')).toHaveAttribute('data-tiles', '2', {
     timeout: 20_000,
   });
@@ -226,7 +278,7 @@ test('режим http: организатор создает и начинает
   await org.getByRole('button', { name: 'Завершить встречу' }).click();
   await confirmIn(org, 'Завершить встречу').click();
   await expect(org).toHaveURL(new RegExp(`/meetings/${meetingId}$`));
-  await expect(guest.getByRole('heading', { name: 'Встреча завершена' })).toBeVisible({
+  await expect(secondGuest.getByRole('heading', { name: 'Встреча завершена' })).toBeVisible({
     timeout: 20_000,
   });
   const ended = await org.request.get(`/api/v1/meetings/${meetingId}`, {
@@ -236,4 +288,5 @@ test('режим http: организатор создает и начинает
 
   await orgContext.close();
   await guestContext.close();
+  await secondGuestContext.close();
 });

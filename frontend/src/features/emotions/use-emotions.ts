@@ -26,8 +26,8 @@ export function useEmotions(meetingId: string, enabled: boolean) {
     let lastTs: string | undefined;
     const abort = new AbortController();
     let data = emptyEmotions();
-    const show = (status: string) => {
-      if (!disposed) setView({ meetingId, data, status });
+    const show = (status: string, visibleData = data) => {
+      if (!disposed) setView({ meetingId, data: visibleData, status });
     };
     const send = (body: unknown) => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(body));
@@ -75,7 +75,9 @@ export function useEmotions(meetingId: string, enabled: boolean) {
           stop();
           return;
         }
-        data = reduceEmotions(data, m, meetingId);
+        const next = reduceEmotions(data, m, meetingId);
+        if (next === data) return;
+        data = next;
         if (m.type === 'subscribed') {
           if (lastTs) {
             void apiFetch<ReportSeries>(`/api/v1/reports/${meetingId}/series`, {
@@ -110,6 +112,7 @@ export function useEmotions(meetingId: string, enabled: boolean) {
       socket.onclose = async (event) => {
         clearTimeout(watchdog);
         if (disposed || forbidden) return;
+        receivedAt = 0;
         data = { ...emptyEmotions(), history: data.history };
         show('Поток эмоций недоступен. Видеосвязь продолжается.');
         if (event.code === 4403 || event.code === 4400) {
@@ -143,13 +146,17 @@ export function useEmotions(meetingId: string, enabled: boolean) {
     });
     const ping = setInterval(() => send({ type: 'ping' }), 20000);
     const stale = setInterval(() => {
-      if (receivedAt && Date.now() - receivedAt > 5000) {
+      if (
+        receivedAt &&
+        Date.now() - receivedAt > 5000 &&
+        (data.analysis === 'active' || data.analysis === 'degraded')
+      ) {
+        receivedAt = 0;
         data = {
           ...data,
-          analysis: 'unavailable',
           participants: data.participants.map((p) => ({ ...p, last: null })),
         };
-        show('Данные устарели. Ожидаем обновления.');
+        show('Данные устарели. Ожидаем обновления.', { ...data, analysis: 'unavailable' });
       }
     }, 1000);
     connect();

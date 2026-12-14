@@ -34,10 +34,13 @@ export function DevicePreview({ media, displayName }: { media: LocalMedia; displ
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-3 text-sm">
             {cameraStatus === 'pending' ? (
-              <>
-                <LoaderCircle className="size-6 animate-spin" aria-hidden />
+              <div role="status" className="flex flex-col items-center gap-3">
+                <LoaderCircle
+                  className="size-6 motion-safe:animate-[spin_1.4s_linear_infinite]"
+                  aria-hidden
+                />
                 Включаем камеру…
-              </>
+              </div>
             ) : displayName.trim() && cameraStatus === 'ready' ? (
               <span className="flex size-20 items-center justify-center rounded-full bg-room-surface text-2xl font-medium text-room-foreground">
                 {initials(displayName)}
@@ -106,7 +109,9 @@ export function DevicePreview({ media, displayName }: { media: LocalMedia; displ
             disabled={micStatus !== 'ready'}
             emptyText="Микрофон не найден"
           />
-          {micStatus === 'ready' && <MicLevel stream={media.micStream} />}
+          <div className="h-2">
+            {micStatus === 'ready' && <MicLevel stream={media.micStream} />}
+          </div>
         </div>
         {media.speakerSupported ? (
           <div className="flex items-end gap-2 sm:col-span-2">
@@ -137,8 +142,11 @@ export function DevicePreview({ media, displayName }: { media: LocalMedia; displ
         )}
       </div>
 
-      {media.status === 'ready' && errors.length === 0 && (
-        <p className="text-sm text-muted-foreground">
+      {errors.length === 0 && (
+        <p
+          className="text-sm text-muted-foreground data-[pending=true]:invisible"
+          data-pending={media.status !== 'ready'}
+        >
           Так вас увидят участники. Камеру и микрофон можно выключить и позже, во время встречи.
         </p>
       )}

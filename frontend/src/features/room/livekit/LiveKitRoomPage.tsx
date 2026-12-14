@@ -7,6 +7,7 @@ import { joinOrganizer } from '@/features/meetings/join-organizer';
 import { meetingsApi } from '@/shared/api/meetings';
 import { ApiError } from '@/shared/api/problem';
 import type { RoomEntry } from '@/shared/lib/room-entry';
+import { checkWebRtcSupport, describeWebRtcProblem } from '@/shared/lib/webrtc-support';
 import { Button } from '@/shared/ui/button';
 
 import { CancelLink } from '../CancelLink';
@@ -33,7 +34,14 @@ async function fetchConnection(meeting: LiveKitMeeting, entry: RoomEntry): Promi
 export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; entry: RoomEntry }) {
   // каждый номер попытки – новый запрос токена
   const [attempt, setAttempt] = useState(0);
+  const [reloaded] = useState(() => {
+    const navigation = performance.getEntriesByType?.('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    return navigation?.type === 'reload' && new URL(navigation.name).pathname === location.pathname;
+  });
+  const problem = describeWebRtcProblem(checkWebRtcSupport());
   const query = useQuery({
+    enabled: !problem,
     queryKey: ['room-connection', meeting.id, entry.role, attempt],
     queryFn: () => fetchConnection(meeting, entry),
     staleTime: Infinity,
@@ -41,6 +49,15 @@ export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; e
     retry: false,
   });
 
+  if (problem) {
+    return (
+      <RoomMessage
+        title="Видеосвязь недоступна"
+        text={problem}
+        action={<CancelLink role={entry.role} />}
+      />
+    );
+  }
   if (query.isError) {
     const error = query.error;
     const code = error instanceof ApiError ? error.code : '';
@@ -97,9 +114,11 @@ export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; e
   }
   return (
     <LiveKitRoomView
+      key={attempt}
       meeting={meeting}
       entry={entry}
       connection={query.data}
+      retryAfterReload={reloaded && attempt === 0}
       onReconnect={() => setAttempt((n) => n + 1)}
     />
   );

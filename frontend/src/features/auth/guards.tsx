@@ -15,6 +15,18 @@ function SessionCheck() {
   );
 }
 
+/** Единый фон на время загрузки модуля комнаты и проверки сессии. */
+export function RoomLoading() {
+  return (
+    <div
+      className="grid min-h-dvh place-items-center bg-room text-sm text-room-muted"
+      role="status"
+    >
+      Входим во встречу…
+    </div>
+  );
+}
+
 function SessionUnavailable() {
   const { retry } = useAuth();
   return (
@@ -51,6 +63,7 @@ export function RequireAuth() {
  */
 export function RequireRoomAccess() {
   const { status } = useAuth();
+  if (status === 'unknown') return <RoomLoading />;
   if (status === 'anonymous' && getParticipantToken()) return <Outlet />;
   return <RequireAuth />;
 }

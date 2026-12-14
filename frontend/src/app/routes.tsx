@@ -2,7 +2,13 @@ import { Navigate, type RouteObject } from 'react-router';
 
 import { AppLayout } from '@/app/layouts/AppLayout';
 import { AuthLayout } from '@/app/layouts/AuthLayout';
-import { GuestOnly, RequireAuth, RequireRole, RequireRoomAccess } from '@/features/auth/guards';
+import {
+  GuestOnly,
+  RequireAuth,
+  RequireRole,
+  RequireRoomAccess,
+  RoomLoading,
+} from '@/features/auth/guards';
 import { AdminPage } from '@/pages/AdminPage';
 import { JoinPage } from '@/pages/JoinPage';
 import { LoginPage } from '@/pages/LoginPage';
@@ -11,6 +17,7 @@ import { MeetingPage } from '@/pages/MeetingPage';
 import { MeetingsPage } from '@/pages/MeetingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 /**
@@ -20,6 +27,10 @@ import { SettingsPage } from '@/pages/SettingsPage';
  */
 export const routes: RouteObject[] = [
   { index: true, element: <Navigate to="/meetings" replace /> },
+  {
+    element: <AuthLayout />,
+    children: [{ path: 'reset-password', element: <ResetPasswordPage /> }],
+  },
   {
     element: <GuestOnly />,
     children: [
@@ -52,6 +63,7 @@ export const routes: RouteObject[] = [
   },
   {
     element: <RequireRoomAccess />,
+    HydrateFallback: RoomLoading,
     children: [
       {
         path: 'room/:meetingId',

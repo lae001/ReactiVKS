@@ -11,6 +11,10 @@ export function useAuthConfig() {
   });
   return {
     registrationEnabled: query.data?.registration_enabled ?? true,
+    passwordResetEnabled: query.data?.password_reset_enabled ?? false,
+    configPending: query.isPending,
+    configUnavailable: query.isError && !query.data,
+    retryConfig: query.refetch,
     isLoaded: query.isSuccess,
   };
 }

@@ -2,6 +2,7 @@
 export const paths = {
   login: '/login',
   register: '/register',
+  resetPassword: '/reset-password',
   meetings: '/meetings',
   meetingNew: '/meetings/new',
   meeting: (id: string) => `/meetings/${id}`,

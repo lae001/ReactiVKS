@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ConnectionError, DisconnectReason } from 'livekit-client';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 
 import type { RoomEntry } from '@/shared/lib/room-entry';
@@ -9,6 +10,7 @@ import { LiveKitRoomView } from './LiveKitRoomView';
 // Само видео не нужно: проверяются экраны после выхода из комнаты. Подмена LiveKitRoom отдает наружу
 // обработчики, чтобы тест мог «подключить» и «отключить» комнату по причине.
 const handlers: {
+  connectOptions?: { peerConnectionTimeout: number };
   video?: boolean;
   audio?: boolean;
   onConnected?: () => void;
@@ -17,12 +19,16 @@ const handlers: {
 } = {};
 
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: (props: typeof handlers) => {
+  LiveKitRoom: (props: typeof handlers & { children: ReactNode }) => {
     Object.assign(handlers, props);
-    return <div data-testid="room" />;
+    return <div data-testid="room">{props.children}</div>;
   },
 }));
-vi.mock('./RoomShell', () => ({ RoomShell: () => null }));
+vi.mock('./RoomShell', () => ({
+  RoomShell: ({ onLeaveRequested }: { onLeaveRequested: () => void }) => (
+    <button onClick={onLeaveRequested}>Выйти</button>
+  ),
+}));
 
 const meeting = { id: 'm-1', title: 'Планерка', analysis_enabled: true };
 const guest: RoomEntry = {
@@ -35,14 +41,20 @@ const guest: RoomEntry = {
 };
 const organizer: RoomEntry = { ...guest, role: 'organizer', inviteCode: undefined };
 
-function renderView(entry: RoomEntry) {
+function renderView(
+  entry: RoomEntry,
+  retryAfterReload = false,
+  onReconnect = vi.fn(),
+  url = 'ws://x',
+) {
   return render(
     <MemoryRouter>
       <LiveKitRoomView
         meeting={meeting}
         entry={entry}
-        connection={{ url: 'ws://x', token: 't' }}
-        onReconnect={() => undefined}
+        connection={{ url, token: 't' }}
+        onReconnect={onReconnect}
+        retryAfterReload={retryAfterReload}
       />
     </MemoryRouter>,
   );
@@ -52,6 +64,12 @@ function renderView(entry: RoomEntry) {
 function disconnectWith(reason: DisconnectReason) {
   act(() => handlers.onConnected?.());
   act(() => handlers.onDisconnected?.(reason));
+}
+
+function leaveMeeting() {
+  act(() => handlers.onConnected?.());
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+  act(() => handlers.onDisconnected?.(DisconnectReason.CLIENT_INITIATED));
 }
 
 const links = () =>
@@ -86,6 +104,8 @@ describe('микрофон и камера после обновления ст�
     sessionStorage.setItem('vks.room.chat.m-1', '[]');
     renderView(guest);
     disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    expect(screen.getByTestId('room')).toBeVisible();
+    expect(screen.queryByText('Вы вышли из встречи')).not.toBeInTheDocument();
     expect(sessionStorage.length).toBe(2);
   });
 
@@ -97,10 +117,83 @@ describe('микрофон и камера после обновления ст�
   });
 });
 
+describe('ожидание первого подключения', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['ws://127.0.0.1:7880', true, 5000],
+    ['ws://localhost:7880', true, 5000],
+    ['ws://localhost:7880', false, undefined],
+    ['wss://localhost.example.org', true, undefined],
+  ] as const)('таймаут при подключении к %s, восстановление %s', (url, retry, timeout) => {
+    renderView(guest, retry, vi.fn(), url);
+    expect(handlers.connectOptions?.peerConnectionTimeout).toBe(timeout);
+  });
+
+  it('через 20 секунд без подключения предлагает повторить вход', () => {
+    renderView(guest);
+    act(() => vi.advanceTimersByTime(20_000));
+    expect(
+      screen.getByRole('heading', { name: 'Не удалось подключиться к встрече' }),
+    ).toBeVisible();
+    expect(screen.getByText(/CONNECT_TIMEOUT/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Подключиться снова' })).toBeVisible();
+  });
+
+  it('таймер не заменяет причину ранней ошибки, текст SDK не выводится', () => {
+    renderView(guest);
+    act(() => handlers.onError?.(ConnectionError.serverUnreachable('служебные данные')));
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByText(/ServerUnreachable/)).toBeVisible();
+    expect(screen.queryByText(/служебные данные/)).not.toBeInTheDocument();
+  });
+
+  it('уточняет UNKNOWN_REASON по ошибке подключения LiveKit', () => {
+    renderView(guest);
+    act(() => handlers.onDisconnected?.(DisconnectReason.UNKNOWN_REASON));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    expect(screen.getByText(/WEBRTC_TIMEOUT/)).toBeVisible();
+    expect(screen.queryByText(/UNKNOWN_REASON/)).not.toBeInTheDocument();
+  });
+
+  it('после обновления вкладки при таймауте WebRTC запрашивает новое подключение', () => {
+    const reconnect = vi.fn();
+    renderView(guest, true, reconnect);
+    act(() => handlers.onDisconnected?.(DisconnectReason.UNKNOWN_REASON));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    expect(screen.getByRole('heading', { name: /Восстанавливаем соединение/ })).toBeVisible();
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('не возвращает удалённого гостя при запоздалой ошибке транспорта', () => {
+    const reconnect = vi.fn();
+    renderView(guest, true, reconnect);
+    act(() => handlers.onDisconnected?.(DisconnectReason.PARTICIPANT_REMOVED));
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
+  });
+
+  it('после удаления таймер не предлагает повторный вход', () => {
+    renderView(guest);
+    disconnectWith(DisconnectReason.PARTICIPANT_REMOVED);
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
 describe('выход из комнаты: у каждого экрана есть выход наружу', () => {
   it('«Вы вышли»: «Вернуться во встречу» и выход – «К встречам» организатору', () => {
     renderView(organizer);
-    disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    leaveMeeting();
     expect(screen.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Вернуться во встречу' })).toBeVisible();
     expect(links()).toEqual([['К встречам', '/meetings']]);
@@ -108,13 +201,14 @@ describe('выход из комнаты: у каждого экрана ест�
 
   it('«Вы вышли»: гостю – «На главную»', () => {
     renderView(guest);
-    disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    leaveMeeting();
     expect(screen.getByRole('button', { name: 'Вернуться во встречу' })).toBeVisible();
     expect(links()).toEqual([['На главную', '/']]);
   });
 
   it('«Соединение потеряно»: «Подключиться снова» и выход рядом', () => {
     renderView(guest);
+    act(() => handlers.onConnected?.());
     act(() => handlers.onError?.(ConnectionError.serverUnreachable('нет сервера')));
     expect(screen.getByRole('heading', { name: 'Соединение потеряно' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Подключиться снова' })).toBeVisible();

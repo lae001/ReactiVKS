@@ -26,8 +26,11 @@ export function describeWebRtcProblem(s: WebRtcSupport): string | null {
   if (!s.secureContext) {
     return 'Страница открыта без HTTPS. Браузер не разрешит доступ к камере — откройте ссылку, начинающуюся с https://.';
   }
-  if (!s.peerConnection || !s.getUserMedia) {
-    return 'Этот браузер не поддерживает видеовстречи. Откройте ссылку в Chrome, Edge, Яндекс Браузере, Firefox или Safari 17+.';
+  if (!s.peerConnection) {
+    return 'На этой странице недоступна видеосвязь (WebRTC). В Safari такое возможно при включенном режиме блокировки (Lockdown Mode). Откройте приглашение в другом браузере или на другом устройстве.';
+  }
+  if (!s.getUserMedia) {
+    return 'Браузер не предоставляет странице доступ к камере и микрофону. Проверьте настройки сайта или откройте приглашение в другом браузере.';
   }
   return null;
 }

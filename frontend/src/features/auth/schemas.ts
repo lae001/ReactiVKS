@@ -12,7 +12,7 @@ export const passwordSchema = z
   .refine((v) => /\p{L}/u.test(v), 'Добавьте хотя бы одну букву')
   .refine((v) => /\d/.test(v), 'Добавьте хотя бы одну цифру');
 
-const emailSchema = z
+export const emailSchema = z
   .string()
   .trim()
   .min(1, 'Укажите электронную почту')

@@ -17,6 +17,18 @@ describe('лобби участника', () => {
   beforeEach(() => void installFakeMediaDevices());
   afterEach(() => vi.unstubAllGlobals());
 
+  it('без WebRTC можно скопировать приглашение без запроса доступа к устройствам', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('RTCPeerConnection', undefined);
+    renderLobby('demoactive');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/WebRTC.*Lockdown Mode/);
+    expect(screen.queryByLabelText('Как вас представить')).not.toBeInTheDocument();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Копировать ссылку' }));
+    expect(await navigator.clipboard.readText()).toBe(window.location.origin + '/j/demoactive');
+    expect(screen.getByRole('button', { name: 'Проверить снова' })).toBeVisible();
+  });
+
   it('без явного выбора согласия войти нельзя', async () => {
     const user = userEvent.setup();
     const router = renderLobby('demoactive');
@@ -79,6 +91,17 @@ describe('лобби участника', () => {
     await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/room/m-noanal'));
     expect(router.state.location.state).toMatchObject({ consent: 'not_required' });
+  });
+
+  it('после запрета камеры входит с выключенной камерой и доступным микрофоном', async () => {
+    installFakeMediaDevices({ fail: { video: 'NotAllowedError' } });
+    const user = userEvent.setup();
+    const router = renderLobby('demonoanal');
+    await screen.findByText(/не дал доступ к камере/);
+    await user.type(screen.getByLabelText('Как вас представить'), 'Нина');
+    await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/room/m-noanal'));
+    expect(router.state.location.state).toMatchObject({ cameraOn: false, micOn: true });
   });
 
   it('встреча еще не началась – ожидание', async () => {

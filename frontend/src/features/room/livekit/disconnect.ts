@@ -5,16 +5,21 @@ export type RoomEnd =
   | { kind: 'removed' }
   | { kind: 'meeting_ended' }
   | { kind: 'duplicate' }
+  | { kind: 'connect_failed'; detail?: string }
   | { kind: 'lost'; /** Техническая причина для экрана и журнала дефектов */ detail?: string };
 
 /**
  * Почему мы больше не в комнате. `lost` – обрыв, после которого LiveKit не смог переподключиться:
  * пользователю предлагается подключиться снова.
  */
-export function describeDisconnect(reason: DisconnectReason | undefined): RoomEnd {
+export function describeDisconnect(
+  reason: DisconnectReason | undefined,
+  leaveRequested = false,
+): RoomEnd | null {
   switch (reason) {
     case DisconnectReason.CLIENT_INITIATED:
-      return { kind: 'left' };
+      // SDK также отключается при обновлении страницы и отмене подключения в StrictMode.
+      return leaveRequested ? { kind: 'left' } : null;
     case DisconnectReason.PARTICIPANT_REMOVED:
       return { kind: 'removed' };
     case DisconnectReason.ROOM_DELETED:
@@ -43,19 +48,20 @@ export function isCancelledConnect(error: unknown): boolean {
  * продолжается без камеры или микрофона, а причину показывает `onMediaDeviceFailure`. Поэтому обрывом
  * считается только настоящая ошибка подключения, кроме отмены самой попытки.
  */
-export function isConnectionLost(error: unknown): boolean {
+export function isConnectionLost(error: unknown): error is ConnectionError {
   return error instanceof ConnectionError && !isCancelledConnect(error);
 }
 
-/**
- * Отключение, которое пришло раньше, чем комната подключилась, по инициативе клиента: это отмена
- * попытки (см. `isCancelledConnect`), а не выход пользователя.
- */
-export function isAbortedBeforeConnect(
-  reason: DisconnectReason | undefined,
-  wasConnected: boolean,
-): boolean {
-  return !wasConnected && reason === DisconnectReason.CLIENT_INITIATED;
+/** После UNKNOWN_REASON LiveKit отклоняет connect() с более точной причиной. */
+export function connectionErrorDetail(error: ConnectionError): string {
+  // В этой версии SDK таймаут ICE попадает в общий InternalError.
+  if (
+    error.reason === ConnectionErrorReason.InternalError &&
+    error.message === 'could not establish pc connection'
+  ) {
+    return 'WEBRTC_TIMEOUT';
+  }
+  return error.reasonName;
 }
 
 /** Заголовок и пояснение экрана по причине выхода (кнопки – у вызывающего). */
@@ -83,6 +89,15 @@ export function roomEndText(
       return {
         title: 'Вы вошли с другого устройства',
         text: 'С вашим именем в эту встречу вошли еще раз (другая вкладка или устройство), поэтому здесь связь закрыта.',
+      };
+    case 'connect_failed':
+      return {
+        title: 'Не удалось подключиться к встрече',
+        text:
+          end.detail === 'WEBRTC_TIMEOUT'
+            ? 'Видеосервер ответил, но установить соединение для звука и видео не удалось. Попробуйте подключиться снова или проверьте, что открыли актуальную ссылку на встречу.'
+            : 'Видеосоединение не установлено. Попробуйте подключиться снова. Если ошибка повторится, откройте приглашение в другом браузере или сообщите организатору код ошибки.',
+        detail: end.detail ?? 'CONNECT_FAILED',
       };
     case 'lost':
       return {

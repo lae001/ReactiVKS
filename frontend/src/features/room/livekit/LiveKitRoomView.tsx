@@ -14,8 +14,8 @@ import { Button } from '@/shared/ui/button';
 import { RoomMessage } from '../RoomMessage';
 
 import {
+  connectionErrorDetail,
   describeDisconnect,
-  isAbortedBeforeConnect,
   isConnectionLost,
   type RoomEnd,
   roomEndText,
@@ -27,6 +27,10 @@ import { RoomShell } from './RoomShell';
 
 /** Сколько ждать подключения, прежде чем считать, что оно не состоялось (страховка от «вечного» ожидания) */
 const CONNECT_WATCHDOG_MS = 20_000;
+
+// На локальном стенде быстрее переходим к повторному входу при зависании ICE.
+// Повторная попытка и внешние серверы сохраняют стандартный таймаут LiveKit.
+const LOCAL_RELOAD_OPTIONS = { peerConnectionTimeout: 5_000 };
 
 export interface RoomConnection {
   url: string;
@@ -53,12 +57,15 @@ export function LiveKitRoomView({
   entry,
   connection,
   onReconnect,
+  retryAfterReload = false,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
   connection: RoomConnection;
   /** Запросить новый токен (rejoin или вход организатора) для «Подключиться снова» */
   onReconnect: () => void;
+  /** Только первая попытка после обновления вкладки. */
+  retryAfterReload?: boolean;
 }) {
   const [end, setEnd] = useState<RoomEnd | null>(null);
   // Комната на весь экран: страница под ней не прокручивается (на экранах выхода прокрутка возвращается)
@@ -75,13 +82,24 @@ export function LiveKitRoomView({
 
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
+  const leaveRequested = useRef(false);
   useEffect(() => {
-    connected.current = false;
+    if (end) return;
     const timer = window.setTimeout(() => {
-      if (!connected.current) setEnd({ kind: 'lost', detail: 'CONNECT_TIMEOUT' });
+      if (!connected.current) {
+        setEnd((prev) => prev ?? { kind: 'connect_failed', detail: 'CONNECT_TIMEOUT' });
+      }
     }, CONNECT_WATCHDOG_MS);
     return () => window.clearTimeout(timer);
-  }, [connection.token]);
+  }, [connection.token, end]);
+
+  const retrying =
+    retryAfterReload && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
+  useEffect(() => {
+    if (!retrying) return;
+    const timer = window.setTimeout(onReconnect, 1000);
+    return () => window.clearTimeout(timer);
+  }, [retrying, onReconnect]);
 
   // Выбор из лобби: те же устройства, что гость проверял перед входом
   const options = useMemo<RoomOptions>(() => {
@@ -106,21 +124,24 @@ export function LiveKitRoomView({
         <Link to={exit.to}>{exit.label}</Link>
       </Button>
     );
+    if (retrying) {
+      return (
+        <RoomMessage
+          title="Восстанавливаем соединение…"
+          text="После обновления страницы связь не восстановилась. Пробуем подключиться ещё раз."
+          action={exitButton}
+        />
+      );
+    }
     return (
       <RoomMessage
         title={title}
         text={text}
         detail={detail}
         action={
-          end.kind === 'lost' || end.kind === 'left' ? (
-            <Button
-              variant="room"
-              onClick={() => {
-                setEnd(null);
-                onReconnect();
-              }}
-            >
-              {end.kind === 'lost' ? 'Подключиться снова' : 'Вернуться во встречу'}
+          end.kind === 'lost' || end.kind === 'connect_failed' || end.kind === 'left' ? (
+            <Button variant="room" onClick={onReconnect}>
+              {end.kind === 'left' ? 'Вернуться во встречу' : 'Подключиться снова'}
             </Button>
           ) : end.kind === 'meeting_ended' && entry.role === 'organizer' ? (
             <Button asChild variant="room">
@@ -141,6 +162,12 @@ export function LiveKitRoomView({
       serverUrl={connection.url}
       token={connection.token}
       connect
+      connectOptions={
+        retryAfterReload &&
+        /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url)
+          ? LOCAL_RELOAD_OPTIONS
+          : undefined
+      }
       video={devices.camera}
       audio={devices.mic}
       options={options}
@@ -148,19 +175,32 @@ export function LiveKitRoomView({
         connected.current = true;
       }}
       onDisconnected={(reason?: DisconnectReason) => {
+        const next = describeDisconnect(reason, leaveRequested.current);
+        if (!next) return;
         const wasConnected = connected.current;
         connected.current = false;
-        if (isAbortedBeforeConnect(reason, wasConnected)) return;
-        const next = describeDisconnect(reason);
-        // Завершение встречи и удаление участника: сохраненное состояние вкладки больше не нужно. Явный выход
-        // очищает RoomShell по кнопке «Выйти»: `CLIENT_INITIATED` приходит и при обновлении страницы (LiveKit
-        // отключается по beforeunload), а тогда состояние как раз должно сохраниться.
         if (next.kind === 'meeting_ended' || next.kind === 'removed') clearRoomState(meeting.id);
-        setEnd(next);
+        if (!wasConnected && next.kind === 'lost') {
+          setEnd((prev) => prev ?? { kind: 'connect_failed', detail: next.detail });
+        } else {
+          setEnd(next);
+        }
       }}
       onError={(error) => {
         // отказ камеры или микрофона – не обрыв: встреча идет, причину показывает onMediaDeviceFailure
-        if (isConnectionLost(error)) setEnd({ kind: 'lost', detail: error.message });
+        if (isConnectionLost(error)) {
+          const kind = connected.current ? 'lost' : 'connect_failed';
+          const detail = connectionErrorDetail(error);
+          setEnd((prev) => {
+            if (
+              prev?.kind === 'connect_failed' &&
+              (!prev.detail || prev.detail === 'UNKNOWN_REASON')
+            ) {
+              return { kind: 'connect_failed', detail };
+            }
+            return prev ?? { kind, detail };
+          });
+        }
       }}
       onMediaDeviceFailure={(failure, kind) => setDeviceNotice(deviceFailureText(failure, kind))}
       // Размер – инлайном: стили LiveKit (`.lk-room-container`, без слоя) перебивают классы Tailwind.
@@ -182,6 +222,9 @@ export function LiveKitRoomView({
       <RoomShell
         meeting={meeting}
         entry={entry}
+        onLeaveRequested={() => {
+          leaveRequested.current = true;
+        }}
         deviceNotice={deviceNotice}
         onDismissNotice={() => setDeviceNotice(null)}
         onDeviceNotice={setDeviceNotice}
