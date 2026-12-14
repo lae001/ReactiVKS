@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
-import { expectRemoteAudio, TRACK_PEER_CONNECTIONS } from './media-helpers';
+import { expectRemoteAudio, expectRemoteVideo, TRACK_PEER_CONNECTIONS } from './media-helpers';
 
 // Действующая локальная встреча с одним тестовым организатором, без анализа эмоций.
 function localInvite() {
@@ -97,9 +98,9 @@ test('комната тёмная до загрузки React и при пров
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 247, 248)');
 });
 
-async function joinGuest(page: Page) {
+async function joinGuest(page: Page, invite = localInvite()) {
   await page.addInitScript(TRACK_PEER_CONNECTIONS);
-  await page.goto(localInvite());
+  await page.goto(invite);
   const name = page.getByLabel('Как вас представить');
   await expect(page.getByRole('meter', { name: 'Уровень микрофона' })).toBeVisible();
   await name.pressSequentially('Media Test');
@@ -107,6 +108,91 @@ async function joinGuest(page: Page) {
   await page.getByRole('button', { name: 'Войти во встречу' }).click();
   await expect(page).toHaveURL(/\/room\//);
   await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 20_000,
+  });
+}
+
+test('организатор и гость сохраняют связь и чат после обновления организатора', async ({
+  page: org,
+  browser,
+}) => {
+  test.skip(
+    process.env.E2E_LOCAL_REGISTRATION !== '1',
+    'Только временный локальный стенд с регистрацией',
+  );
+  // В WebKit захват микрофона зависит от других вкладок и от предыдущих тестов
+  // в том же процессе. Каждый участник получает собственный экземпляр браузера.
+  if (browser.browserType().name() === 'webkit') {
+    const hostBrowser = await browser.browserType().launch();
+    try {
+      const guestBrowser = await browser.browserType().launch();
+      try {
+        const options = { permissions: ['camera', 'microphone'] };
+        await checkOrganizerReload(
+          await hostBrowser.newPage(options),
+          await guestBrowser.newPage(options),
+        );
+      } finally {
+        await guestBrowser.close();
+      }
+    } finally {
+      await hostBrowser.close();
+    }
+  } else {
+    const guest = await browser.newPage();
+    try {
+      await checkOrganizerReload(org, guest);
+    } finally {
+      await guest.context().close();
+    }
+  }
+});
+
+async function checkOrganizerReload(org: Page, guest: Page) {
+  const origin = new URL(localInvite()).origin;
+  await org.addInitScript(TRACK_PEER_CONNECTIONS);
+  await org.goto(origin + '/register');
+  await org.getByLabel('Имя', { exact: true }).pressSequentially('Host Test');
+  await org.getByLabel('Электронная почта').pressSequentially(randomUUID() + '@example.invalid');
+  await org.getByLabel('Пароль', { exact: true }).pressSequentially(randomUUID() + 'A2');
+  await org.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await org.getByRole('link', { name: /Запланировать/ }).click();
+  await org.getByLabel('Название', { exact: true }).pressSequentially('Reload');
+  await org.getByRole('checkbox', { name: /Анализировать эмоции/ }).uncheck();
+  await org.getByRole('button', { name: 'Создать и получить ссылку' }).click();
+  const invite = new URL((await org.locator('p.break-all').innerText()).trim());
+  expect(invite.origin).toBe(origin);
+  await org.getByRole('link', { name: 'Открыть карточку' }).click();
+  await org.getByRole('button', { name: 'Начать встречу' }).click();
+  const connected = () =>
+    expect(org.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+      timeout: 25_000,
+    });
+  await connected();
+  await joinGuest(guest, invite.href);
+  await expectRemoteVideo(org, 'Media Test');
+  await expectRemoteAudio(org, 'Media Test');
+  await org.getByRole('button', { name: 'Чат', exact: true }).click();
+  await guest.getByRole('button', { name: 'Чат', exact: true }).click();
+  await expectRemoteAudio(guest, 'Host Test');
+  await guest.getByLabel('Сообщение').pressSequentially('before');
+  await guest.getByRole('button', { name: 'Отправить' }).click();
+  const history = org.getByRole('list').getByText('before', { exact: true });
+  await expect(history).toBeVisible();
+  await org.reload();
+  await connected();
+  await expectRemoteVideo(org, 'Media Test');
+  await expectRemoteVideo(guest, 'Host Test');
+  await expectRemoteAudio(org, 'Media Test');
+  await expectRemoteAudio(guest, 'Host Test');
+  await org.getByRole('button', { name: 'Чат', exact: true }).click();
+  await expect(history).toBeVisible();
+  await org.getByLabel('Сообщение').pressSequentially('after');
+  await org.getByRole('button', { name: 'Отправить' }).click();
+  await expect(guest.getByRole('list').getByText('after', { exact: true })).toBeVisible();
+  await org.getByRole('button', { name: 'Завершить встречу' }).click();
+  await org.getByRole('alertdialog').getByRole('button', { name: 'Завершить встречу' }).click();
+  await expect(guest.getByRole('heading', { name: 'Встреча завершена' })).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -124,6 +210,30 @@ test('при обновлении нет даже краткого экрана 
 }) => {
   await joinGuest(page);
   await expectRemoteMedia(page);
+  // В новом документе до подключения галерея не должна мелькать под полосой состояния.
+  await page.addInitScript(() => {
+    function checkFrame() {
+      const root = document.documentElement;
+      const state = document.querySelector<HTMLElement>('[data-testid="lk-state"]')?.dataset.state;
+      if (state === 'connected') return;
+      if (document.querySelector('[data-testid="lk-gallery"]')) root.dataset.earlyGallery = 'yes';
+      const title = document.querySelector('h1');
+      if (root.dataset.titleOffset && !title) root.dataset.titleMissing = 'yes';
+      if (title?.textContent === 'Входим во встречу…') {
+        const { x, width, top } = title.getBoundingClientRect();
+        const offset = Math.round(top - innerHeight / 2);
+        root.dataset.titleOffset ??= String(offset);
+        if (
+          Math.abs(x + width / 2 - innerWidth / 2) > 1 ||
+          Math.abs(offset - Number(root.dataset.titleOffset)) > 1
+        ) {
+          root.dataset.titleMoved = 'yes';
+        }
+      }
+      requestAnimationFrame(checkFrame);
+    }
+    requestAnimationFrame(checkFrame);
+  });
   // Экран может появиться в старом документе, пока браузер загружает новый.
   await page.evaluate(() => {
     new MutationObserver(() => {
@@ -137,6 +247,11 @@ test('при обновлении нет даже краткого экрана 
     timeout: 25_000,
   });
   expect(await page.evaluate(() => sessionStorage.getItem('test.leftOnReload'))).toBeNull();
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-title-offset', /^-?\d+$/);
+  await expect(html).not.toHaveAttribute('data-title-moved', 'yes');
+  await expect(html).not.toHaveAttribute('data-title-missing', 'yes');
+  await expect(html).not.toHaveAttribute('data-early-gallery', 'yes');
   await expectRemoteMedia(page);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
@@ -202,6 +317,45 @@ test('после обновления нет запроса выключенно
   await expect(mic).toHaveAttribute('aria-pressed', 'true');
   await expectRemoteMedia(page);
   expect(await requests()).toBe(1);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+});
+
+test('при нуле отправленных аудиопакетов новый захват возможен только по кнопке', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Подменяем только показания счётчика отправителя. Захват и сам звонок настоящие.
+    const probe = Object.assign(window, { zeroAudioPackets: true, micStarts: 0 });
+    const stats = RTCRtpSender.prototype.getStats;
+    RTCRtpSender.prototype.getStats = async function () {
+      const report = await stats.call(this);
+      if (probe.zeroAudioPackets && this.track?.kind === 'audio') {
+        const simulated = new Map();
+        report.forEach((entry, id) => {
+          simulated.set(id, entry.type === 'outbound-rtp' ? { ...entry, packetsSent: 0 } : entry);
+        });
+        return simulated;
+      }
+      return report;
+    };
+    const open = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = function (constraints) {
+      if (constraints?.audio) probe.micStarts++;
+      return open.call(this, constraints);
+    };
+  });
+  await joinGuest(page);
+  const restart = page.getByRole('button', { name: 'Перезапустить микрофон' });
+  const requests = () => page.evaluate(() => (window as Window & { micStarts?: number }).micStarts);
+  await expect(restart).toBeVisible({ timeout: 15_000 });
+  expect(await requests()).toBe(2); // лобби и комната
+  await page.evaluate(() => {
+    Object.assign(window, { zeroAudioPackets: false });
+  });
+  await restart.click();
+  await expect.poll(requests).toBe(3);
+  await expect(restart).toBeHidden();
+  await expectRemoteMedia(page);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 });
 

@@ -1,3 +1,4 @@
+import { contractBody } from './contract-body';
 import { expect, test, type Page } from '@playwright/test';
 
 async function authConfig(page: Page, enabled: boolean) {
@@ -10,14 +11,15 @@ async function authConfig(page: Page, enabled: boolean) {
 }
 
 test('запрос письма и смена пароля по ссылке на узком экране', async ({ page }) => {
+  const readBody = await contractBody(page);
   await page.setViewportSize({ width: 360, height: 640 });
   await authConfig(page, true);
   await page.route('**/api/v1/auth/password-reset/request', async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ email: 'demo@example.invalid' });
+    expect(await readBody(route.request())).toEqual({ email: 'demo@example.invalid' });
     await route.fulfill({ status: 202 });
   });
   await page.route('**/api/v1/auth/password-reset/confirm', async (route) => {
-    expect(route.request().postDataJSON()).toEqual({
+    expect(await readBody(route.request())).toEqual({
       token: 'fixture-token',
       new_password: 'Demo123456',
     });
