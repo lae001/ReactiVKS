@@ -43,7 +43,7 @@ const organizer: RoomEntry = { ...guest, role: 'organizer', inviteCode: undefine
 
 function renderView(
   entry: RoomEntry,
-  retryAfterReload = false,
+  attemptKind: 'first' | 'reload' | 'retry' = 'first',
   onReconnect = vi.fn(),
   url = 'ws://x',
 ) {
@@ -54,7 +54,7 @@ function renderView(
         entry={entry}
         connection={{ url, token: 't' }}
         onReconnect={onReconnect}
-        retryAfterReload={retryAfterReload}
+        attemptKind={attemptKind}
       />
     </MemoryRouter>,
   );
@@ -126,13 +126,43 @@ describe('ожидание первого подключения', () => {
   });
 
   it.each([
-    ['ws://127.0.0.1:7880', true, 5000],
-    ['ws://localhost:7880', true, 5000],
-    ['ws://localhost:7880', false, undefined],
-    ['wss://localhost.example.org', true, undefined],
-  ] as const)('таймаут при подключении к %s, восстановление %s', (url, retry, timeout) => {
-    renderView(guest, retry, vi.fn(), url);
-    expect(handlers.connectOptions?.peerConnectionTimeout).toBe(timeout);
+    ['ws://127.0.0.1:7880', 'reload', guest, 5000],
+    ['ws://localhost:7880', 'reload', guest, 5000],
+    ['ws://localhost:7880', 'first', guest, undefined],
+    ['ws://localhost:7880', 'first', organizer, 5000],
+    ['ws://localhost:7880', 'retry', organizer, undefined],
+    ['wss://localhost.example.org', 'reload', guest, undefined],
+    ['wss://localhost.example.org', 'first', organizer, undefined],
+  ] as const)(
+    'таймаут при подключении к %s, попытка %s, случай %#',
+    (url, kind, entry, timeout) => {
+      renderView(entry, kind, vi.fn(), url);
+      expect(handlers.connectOptions?.peerConnectionTimeout).toBe(timeout);
+    },
+  );
+
+  it.each([
+    ['first', 'ws://localhost:7880', 1],
+    ['retry', 'ws://localhost:7880', 0],
+    ['first', 'wss://vks.example.org', 0],
+  ] as const)(
+    'таймаут организатора при входе %s на %s вызывает %i повторов',
+    (kind, url, count) => {
+      const reconnect = vi.fn();
+      renderView(organizer, kind, reconnect, url);
+      act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+      act(() => vi.advanceTimersByTime(25_000));
+      expect(reconnect).toHaveBeenCalledTimes(count);
+    },
+  );
+
+  it('до первого подключения видны заголовок и отмена, после подключения они исчезают', () => {
+    renderView(guest);
+    expect(screen.getByRole('heading', { name: 'Входим во встречу…' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/');
+    act(() => handlers.onConnected?.());
+    expect(screen.queryByText('Входим во встречу…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Отмена' })).not.toBeInTheDocument();
   });
 
   it('через 20 секунд без подключения предлагает повторить вход', () => {
@@ -163,7 +193,7 @@ describe('ожидание первого подключения', () => {
 
   it('после обновления вкладки при таймауте WebRTC запрашивает новое подключение', () => {
     const reconnect = vi.fn();
-    renderView(guest, true, reconnect);
+    renderView(guest, 'reload', reconnect);
     act(() => handlers.onDisconnected?.(DisconnectReason.UNKNOWN_REASON));
     act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
     expect(screen.getByRole('heading', { name: /Восстанавливаем соединение/ })).toBeVisible();
@@ -173,7 +203,7 @@ describe('ожидание первого подключения', () => {
 
   it('не возвращает удалённого гостя при запоздалой ошибке транспорта', () => {
     const reconnect = vi.fn();
-    renderView(guest, true, reconnect);
+    renderView(guest, 'reload', reconnect);
     act(() => handlers.onDisconnected?.(DisconnectReason.PARTICIPANT_REMOVED));
     act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
     act(() => vi.advanceTimersByTime(25_000));

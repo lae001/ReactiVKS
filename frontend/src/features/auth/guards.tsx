@@ -1,5 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
 
+import { RoomLoading } from '@/features/room/RoomLoading';
 import type { UserRole } from '@/shared/api/types';
 import { paths } from '@/shared/config/routes';
 import { getParticipantToken } from '@/shared/lib/participant-session';
@@ -11,18 +12,6 @@ function SessionCheck() {
   return (
     <div className="grid min-h-dvh place-items-center text-sm text-muted-foreground" role="status">
       Проверяем вход…
-    </div>
-  );
-}
-
-/** Единый фон на время загрузки модуля комнаты и проверки сессии. */
-export function RoomLoading() {
-  return (
-    <div
-      className="grid min-h-dvh place-items-center bg-room text-sm text-room-muted"
-      role="status"
-    >
-      Входим во встречу…
     </div>
   );
 }

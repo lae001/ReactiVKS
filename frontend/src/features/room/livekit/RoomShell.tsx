@@ -9,7 +9,7 @@ import {
   useParticipants,
   useRoomContext,
 } from '@livekit/components-react';
-import { ConnectionState, MediaDeviceFailure } from 'livekit-client';
+import { ConnectionState, LocalAudioTrack, MediaDeviceFailure } from 'livekit-client';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -36,6 +36,7 @@ import { useChatNotifications, useUnreadTitle } from './chat-notifications';
 import { ChatToasts } from './ChatToasts';
 import { useMeetingElapsed } from './meeting-timer';
 import { ConnectionBanner } from './ConnectionBanner';
+import { MicTransmissionNotice } from './MicTransmissionNotice';
 import { useConsentToggle } from './consent';
 import { DevicesPanel } from './DevicesMenu';
 import { EMOTIONS_MOCK_NOTICE, mockEmotionSnapshot } from './emotions-mock';
@@ -62,6 +63,7 @@ const clock = (timestamp: number) =>
 export function RoomShell({
   meeting,
   entry,
+  entered,
   onLeaveRequested,
   deviceNotice,
   onDismissNotice,
@@ -69,6 +71,7 @@ export function RoomShell({
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
+  entered: boolean;
   onLeaveRequested: () => void;
   deviceNotice: string | null;
   onDismissNotice: () => void;
@@ -88,7 +91,9 @@ export function RoomShell({
   const connectionState = useConnectionState();
   const live = useParticipants();
   const humans = live.filter((p) => !isService(p));
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, microphoneTrack } =
+    useLocalParticipant();
+  const mic = microphoneTrack?.audioTrack;
   // Чат на LiveKit (тема lk.chat): история живет, пока открыта вкладка, и нигде не сохраняется
   const chat = useChat();
   // Реакции (эмодзи) идут по каналу данных, без гарантии доставки; в чат они не попадают
@@ -210,6 +215,8 @@ export function RoomShell({
     setPending(action);
   }
 
+  if (!entered) return <div data-testid="lk-state" data-state={connectionState} />;
+
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-room-border px-4">
@@ -235,6 +242,11 @@ export function RoomShell({
       </header>
 
       <ConnectionBanner />
+      {connectionState === ConnectionState.Connected &&
+        isMicrophoneEnabled &&
+        mic instanceof LocalAudioTrack && (
+          <MicTransmissionNotice key={microphoneTrack?.trackSid} track={mic} />
+        )}
       <p className="sr-only" aria-live="polite">
         {consent.announcement}
       </p>

@@ -11,6 +11,7 @@ import { loadDevicePrefs } from '@/shared/lib/device-prefs';
 import type { RoomEntry } from '@/shared/lib/room-entry';
 import { Button } from '@/shared/ui/button';
 
+import { RoomLoading } from '../RoomLoading';
 import { RoomMessage } from '../RoomMessage';
 
 import {
@@ -30,7 +31,7 @@ const CONNECT_WATCHDOG_MS = 20_000;
 
 // На локальном стенде быстрее переходим к повторному входу при зависании ICE.
 // Повторная попытка и внешние серверы сохраняют стандартный таймаут LiveKit.
-const LOCAL_RELOAD_OPTIONS = { peerConnectionTimeout: 5_000 };
+const LOCAL_FIRST_ATTEMPT_OPTIONS = { peerConnectionTimeout: 5_000 };
 
 export interface RoomConnection {
   url: string;
@@ -57,15 +58,14 @@ export function LiveKitRoomView({
   entry,
   connection,
   onReconnect,
-  retryAfterReload = false,
+  attemptKind,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
   connection: RoomConnection;
   /** Запросить новый токен (rejoin или вход организатора) для «Подключиться снова» */
   onReconnect: () => void;
-  /** Только первая попытка после обновления вкладки. */
-  retryAfterReload?: boolean;
+  attemptKind: 'first' | 'reload' | 'retry';
 }) {
   const [end, setEnd] = useState<RoomEnd | null>(null);
   // Комната на весь экран: страница под ней не прокручивается (на экранах выхода прокрутка возвращается)
@@ -82,6 +82,8 @@ export function LiveKitRoomView({
 
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
+  // События SDK читают ref синхронно, интерфейс открываем один раз даже при переподключении.
+  const [entered, setEntered] = useState(false);
   const leaveRequested = useRef(false);
   useEffect(() => {
     if (end) return;
@@ -93,8 +95,13 @@ export function LiveKitRoomView({
     return () => window.clearTimeout(timer);
   }, [connection.token, end]);
 
+  // На локальном стенде ICE иногда зависает и при первом входе организатора.
+  const localServer = /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
+  const retryOnTimeout =
+    attemptKind === 'reload' ||
+    (attemptKind === 'first' && localServer && entry.role === 'organizer');
   const retrying =
-    retryAfterReload && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
+    retryOnTimeout && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
   useEffect(() => {
     if (!retrying) return;
     const timer = window.setTimeout(onReconnect, 1000);
@@ -128,7 +135,7 @@ export function LiveKitRoomView({
       return (
         <RoomMessage
           title="Восстанавливаем соединение…"
-          text="После обновления страницы связь не восстановилась. Пробуем подключиться ещё раз."
+          text="Не удалось установить медиасоединение. Пробуем подключиться ещё раз."
           action={exitButton}
         />
       );
@@ -156,23 +163,19 @@ export function LiveKitRoomView({
     );
   }
 
-  return (
+  const room = (
     <LiveKitRoom
       key={connection.token}
       serverUrl={connection.url}
       token={connection.token}
       connect
-      connectOptions={
-        retryAfterReload &&
-        /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url)
-          ? LOCAL_RELOAD_OPTIONS
-          : undefined
-      }
+      connectOptions={retryOnTimeout && localServer ? LOCAL_FIRST_ATTEMPT_OPTIONS : undefined}
       video={devices.camera}
       audio={devices.mic}
       options={options}
       onConnected={() => {
         connected.current = true;
+        setEntered(true);
       }}
       onDisconnected={(reason?: DisconnectReason) => {
         const next = describeDisconnect(reason, leaveRequested.current);
@@ -220,6 +223,7 @@ export function LiveKitRoomView({
       data-lk-theme="default"
     >
       <RoomShell
+        entered={entered}
         meeting={meeting}
         entry={entry}
         onLeaveRequested={() => {
@@ -230,5 +234,14 @@ export function LiveKitRoomView({
         onDeviceNotice={setDeviceNotice}
       />
     </LiveKitRoom>
+  );
+
+  // SDK монтирует дочерние элементы только после создания комнаты.
+  // Держим заголовок и отмену видимыми и в этот промежуток.
+  return (
+    <>
+      {room}
+      {!entered && <RoomLoading role={entry.role} />}
+    </>
   );
 }

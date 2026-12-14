@@ -60,7 +60,9 @@ describe('защита маршрутов', () => {
     renderApp('/room/m-active', {
       state: { role: 'guest', displayName: 'Гость', consent: 'granted', inviteCode: 'abc' },
     });
-    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Еженедельная планерка команды' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Вход' })).not.toBeInTheDocument();
   });
 

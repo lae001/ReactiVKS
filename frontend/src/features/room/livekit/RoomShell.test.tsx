@@ -49,7 +49,6 @@ vi.mock('./RoomGallery', () => ({
   RoomGallery: () => <section aria-label="Галерея участников" />,
 }));
 vi.mock('./DevicesMenu', () => ({ DevicesPanel: () => <p>Панель устройств</p> }));
-vi.mock('./ConnectionBanner', () => ({ ConnectionBanner: () => null }));
 
 const person = (
   identity: string,
@@ -82,7 +81,7 @@ const organizerEntry: RoomEntry = {
 };
 const guestEntry: RoomEntry = { ...organizerEntry, role: 'guest', displayName: 'Анна' };
 
-function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
+function renderShell(entry: RoomEntry, room: typeof meeting = meeting, entered = true) {
   const router = createMemoryRouter(
     [
       {
@@ -92,6 +91,7 @@ function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
             <RoomShell
               meeting={room}
               entry={entry}
+              entered={entered}
               onLeaveRequested={lk.leaveRequested}
               deviceNotice={null}
               onDismissNotice={() => undefined}
@@ -128,9 +128,28 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('обновление во время входа', () => {
+  it.each(['disconnected', 'connecting'])(
+    'до первого подключения (%s) нет полосы и галереи',
+    (state) => {
+      lk.state = state;
+      renderShell(guestEntry, meeting, false);
+      expect(screen.getByTestId('lk-state')).toHaveAttribute('data-state', state);
+      expect(screen.queryByLabelText('Галерея участников')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Подключаемся к встрече/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('при восстановлении связи галерея остаётся, видна полоса переподключения', () => {
+    lk.state = 'reconnecting';
+    renderShell(guestEntry);
+    expect(screen.getByLabelText('Галерея участников')).toBeVisible();
+    expect(screen.getByText(/Переподключаемся/)).toBeVisible();
+    expect(screen.queryByText('Входим во встречу…')).not.toBeInTheDocument();
+  });
+
   it('отменяет незавершённое подключение при выгрузке страницы, но не при её сохранении в кэше', () => {
     lk.state = 'connecting';
-    renderShell(guestEntry);
+    renderShell(guestEntry, meeting, false);
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     expect(lk.disconnect).not.toHaveBeenCalled();
     window.dispatchEvent(new PageTransitionEvent('pagehide'));

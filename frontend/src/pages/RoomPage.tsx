@@ -9,7 +9,7 @@ import { EmotionIndicator } from '@/features/emotions/EmotionIndicator';
 import { EmotionPanel } from '@/features/emotions/EmotionPanel';
 import { type ChatMessage, ChatPanel } from '@/features/room/ChatPanel';
 import { ConfirmDialog } from '@/features/room/ConfirmDialog';
-import { CancelLink } from '@/features/room/CancelLink';
+import { RoomLoading } from '@/features/room/RoomLoading';
 import { exitLink } from '@/features/room/livekit/exit-link';
 import { RoomMessage } from '@/features/room/RoomMessage';
 import { ControlBar } from '@/features/room/ControlBar';
@@ -107,22 +107,10 @@ export default function RoomPage() {
         />
       );
     }
-    return (
-      <RoomMessage
-        title="Входим во встречу…"
-        text="Подготавливаем комнату."
-        action={<CancelLink role={fromLobby?.role ?? 'organizer'} />}
-      />
-    );
+    return <RoomLoading role={fromLobby?.role ?? 'organizer'} />;
   }
   if (API_MODE === 'mock' && participantsQuery.isPending) {
-    return (
-      <RoomMessage
-        title="Входим во встречу…"
-        text="Подготавливаем комнату."
-        action={<CancelLink role={fromLobby?.role ?? 'organizer'} />}
-      />
-    );
+    return <RoomLoading role={fromLobby?.role ?? 'organizer'} />;
   }
 
   // Без state из лобби считаем, что вошел организатор (с главной или из карточки встречи).

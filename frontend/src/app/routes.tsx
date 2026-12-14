@@ -2,13 +2,8 @@ import { Navigate, type RouteObject } from 'react-router';
 
 import { AppLayout } from '@/app/layouts/AppLayout';
 import { AuthLayout } from '@/app/layouts/AuthLayout';
-import {
-  GuestOnly,
-  RequireAuth,
-  RequireRole,
-  RequireRoomAccess,
-  RoomLoading,
-} from '@/features/auth/guards';
+import { GuestOnly, RequireAuth, RequireRole, RequireRoomAccess } from '@/features/auth/guards';
+import { RoomLoading } from '@/features/room/RoomLoading';
 import { AdminPage } from '@/pages/AdminPage';
 import { JoinPage } from '@/pages/JoinPage';
 import { LoginPage } from '@/pages/LoginPage';

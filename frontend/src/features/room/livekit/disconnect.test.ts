@@ -80,8 +80,8 @@ describe('тексты после удаления участника', () => {
 });
 
 describe('состояния соединения и сбои устройств', () => {
-  it('подключение и переподключение – сообщения, соединенное состояние – без сообщения', () => {
-    expect(connectionNotice(ConnectionState.Connecting)).toBe('Подключаемся к встрече…');
+  it('полоса над галереей видна только при восстановлении связи', () => {
+    expect(connectionNotice(ConnectionState.Connecting)).toBeNull();
     expect(connectionNotice(ConnectionState.Reconnecting)).toMatch(/Переподключаемся/);
     expect(connectionNotice(ConnectionState.SignalReconnecting)).toMatch(/Переподключаемся/);
     expect(connectionNotice(ConnectionState.Connected)).toBeNull();
