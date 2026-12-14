@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ConnectionError, DisconnectReason } from 'livekit-client';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 
 import type { RoomEntry } from '@/shared/lib/room-entry';
@@ -18,12 +19,16 @@ const handlers: {
 } = {};
 
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: (props: typeof handlers) => {
+  LiveKitRoom: (props: typeof handlers & { children: ReactNode }) => {
     Object.assign(handlers, props);
-    return <div data-testid="room" />;
+    return <div data-testid="room">{props.children}</div>;
   },
 }));
-vi.mock('./RoomShell', () => ({ RoomShell: () => null }));
+vi.mock('./RoomShell', () => ({
+  RoomShell: ({ onLeaveRequested }: { onLeaveRequested: () => void }) => (
+    <button onClick={onLeaveRequested}>Выйти</button>
+  ),
+}));
 
 const meeting = { id: 'm-1', title: 'Планерка', analysis_enabled: true };
 const guest: RoomEntry = {
@@ -61,6 +66,12 @@ function disconnectWith(reason: DisconnectReason) {
   act(() => handlers.onDisconnected?.(reason));
 }
 
+function leaveMeeting() {
+  act(() => handlers.onConnected?.());
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+  act(() => handlers.onDisconnected?.(DisconnectReason.CLIENT_INITIATED));
+}
+
 const links = () =>
   screen.queryAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]);
 
@@ -93,6 +104,8 @@ describe('микрофон и камера после обновления ст�
     sessionStorage.setItem('vks.room.chat.m-1', '[]');
     renderView(guest);
     disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    expect(screen.getByTestId('room')).toBeVisible();
+    expect(screen.queryByText('Вы вышли из встречи')).not.toBeInTheDocument();
     expect(sessionStorage.length).toBe(2);
   });
 
@@ -180,7 +193,7 @@ describe('ожидание первого подключения', () => {
 describe('выход из комнаты: у каждого экрана есть выход наружу', () => {
   it('«Вы вышли»: «Вернуться во встречу» и выход – «К встречам» организатору', () => {
     renderView(organizer);
-    disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    leaveMeeting();
     expect(screen.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Вернуться во встречу' })).toBeVisible();
     expect(links()).toEqual([['К встречам', '/meetings']]);
@@ -188,7 +201,7 @@ describe('выход из комнаты: у каждого экрана ест�
 
   it('«Вы вышли»: гостю – «На главную»', () => {
     renderView(guest);
-    disconnectWith(DisconnectReason.CLIENT_INITIATED);
+    leaveMeeting();
     expect(screen.getByRole('button', { name: 'Вернуться во встречу' })).toBeVisible();
     expect(links()).toEqual([['На главную', '/']]);
   });

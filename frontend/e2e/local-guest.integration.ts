@@ -23,6 +23,47 @@ test('без WebRTC видны причина и действия вместо �
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('превью не сдвигается, индикатор камеры учитывает настройку движения', async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(() => {
+    const permission = new Promise<void>((resolve) => {
+      document.addEventListener('allow-test-camera', () => resolve(), { once: true });
+    });
+    const open = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = async function (constraints) {
+      if (constraints?.video) await permission;
+      return open.call(this, constraints);
+    };
+  });
+  await page.goto(localInvite());
+  const status = page.getByRole('status').filter({ hasText: 'Включаем камеру' });
+  const spinner = status.locator('svg');
+  await expect(spinner).toBeVisible();
+  // Установленный Firefox через BiDi сохраняет системное значение при emulateMedia.
+  const systemMotion = browserName === 'firefox' && process.env.E2E_FIREFOX_PATH;
+  const reduced = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (!systemMotion || reduced) {
+    if (!systemMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+  }
+  if (!systemMotion || !reduced) {
+    if (!systemMotion) await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(spinner).toHaveCSS('animation-name', 'spin');
+    await expect(spinner).toHaveCSS('animation-timing-function', 'linear');
+    await expect(spinner).toHaveCSS('animation-duration', '1.4s');
+  }
+  const camera = page.getByRole('button', { name: 'Выключить камеру' });
+  const top = () => camera.evaluate((button) => button.getBoundingClientRect().top);
+  const before = await top();
+  await page.evaluate(() => document.dispatchEvent(new Event('allow-test-camera')));
+  await expect(camera).toBeEnabled();
+  await expect(page.getByRole('meter')).toBeVisible();
+  await expect(status).toHaveCount(0);
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
+});
+
 async function joinGuest(page: Page) {
   await page.addInitScript(TRACK_PEER_CONNECTIONS);
   await page.goto(localInvite());
@@ -44,6 +85,29 @@ async function expectRemoteMedia(page: Page) {
     .toBeGreaterThan(0);
   await expectRemoteAudio(page, 'организатор');
 }
+
+test('при обновлении нет даже краткого экрана выхода, а кнопка «Выйти» его показывает', async ({
+  page,
+}) => {
+  await joinGuest(page);
+  await expectRemoteMedia(page);
+  // Экран может появиться в старом документе, пока браузер загружает новый.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('h1')?.textContent === 'Вы вышли из встречи') {
+        sessionStorage.setItem('test.leftOnReload', 'yes');
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.reload();
+  await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
+    timeout: 25_000,
+  });
+  expect(await page.evaluate(() => sessionStorage.getItem('test.leftOnReload'))).toBeNull();
+  await expectRemoteMedia(page);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
+});
 
 test('после серии быстрых обновлений гость остаётся в той же ВК со звуком и видео', async ({
   page,

@@ -62,12 +62,14 @@ const clock = (timestamp: number) =>
 export function RoomShell({
   meeting,
   entry,
+  onLeaveRequested,
   deviceNotice,
   onDismissNotice,
   onDeviceNotice,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
+  onLeaveRequested: () => void;
   deviceNotice: string | null;
   onDismissNotice: () => void;
   onDeviceNotice: (text: string) => void;
@@ -414,6 +416,7 @@ export function RoomShell({
         unreadChat={notifications.unread}
         onTogglePanel={(tab) => setPanel((current) => (current === tab ? null : tab))}
         onLeave={() => {
+          onLeaveRequested();
           // явный выход: история чата и состояние устройств этой вкладки больше не нужны
           clearRoomState(meeting.id);
           void room.disconnect();

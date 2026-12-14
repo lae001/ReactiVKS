@@ -12,10 +12,14 @@ export type RoomEnd =
  * Почему мы больше не в комнате. `lost` – обрыв, после которого LiveKit не смог переподключиться:
  * пользователю предлагается подключиться снова.
  */
-export function describeDisconnect(reason: DisconnectReason | undefined): RoomEnd {
+export function describeDisconnect(
+  reason: DisconnectReason | undefined,
+  leaveRequested = false,
+): RoomEnd | null {
   switch (reason) {
     case DisconnectReason.CLIENT_INITIATED:
-      return { kind: 'left' };
+      // SDK также отключается при обновлении страницы и отмене подключения в StrictMode.
+      return leaveRequested ? { kind: 'left' } : null;
     case DisconnectReason.PARTICIPANT_REMOVED:
       return { kind: 'removed' };
     case DisconnectReason.ROOM_DELETED:
@@ -58,17 +62,6 @@ export function connectionErrorDetail(error: ConnectionError): string {
     return 'WEBRTC_TIMEOUT';
   }
   return error.reasonName;
-}
-
-/**
- * Отключение, которое пришло раньше, чем комната подключилась, по инициативе клиента: это отмена
- * попытки (см. `isCancelledConnect`), а не выход пользователя.
- */
-export function isAbortedBeforeConnect(
-  reason: DisconnectReason | undefined,
-  wasConnected: boolean,
-): boolean {
-  return !wasConnected && reason === DisconnectReason.CLIENT_INITIATED;
 }
 
 /** Заголовок и пояснение экрана по причине выхода (кнопки – у вызывающего). */

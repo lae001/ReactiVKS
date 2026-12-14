@@ -7,7 +7,6 @@ import {
 
 import {
   describeDisconnect,
-  isAbortedBeforeConnect,
   isCancelledConnect,
   isConnectionLost,
   roomEndText,
@@ -16,7 +15,6 @@ import { connectionNotice, deviceFailureText } from './notice';
 
 describe('причины выхода из комнаты', () => {
   it.each([
-    [DisconnectReason.CLIENT_INITIATED, 'left'],
     [DisconnectReason.PARTICIPANT_REMOVED, 'removed'],
     [DisconnectReason.ROOM_DELETED, 'meeting_ended'],
     [DisconnectReason.DUPLICATE_IDENTITY, 'duplicate'],
@@ -24,11 +22,12 @@ describe('причины выхода из комнаты', () => {
     [DisconnectReason.JOIN_FAILURE, 'lost'],
     [undefined, 'lost'],
   ])('%s → %s', (reason, kind) => {
-    expect(describeDisconnect(reason).kind).toBe(kind);
+    expect(describeDisconnect(reason)?.kind).toBe(kind);
   });
 
   it('для обрыва в экран попадает техническая причина', () => {
     const lost = describeDisconnect(DisconnectReason.SERVER_SHUTDOWN);
+    assert.isNotNull(lost);
     expect(lost).toEqual({ kind: 'lost', detail: 'SERVER_SHUTDOWN' });
     expect(roomEndText(lost, 'x').detail).toBe('SERVER_SHUTDOWN');
     expect(describeDisconnect(undefined)).toEqual({ kind: 'lost', detail: undefined });
@@ -62,11 +61,12 @@ describe('отмена попытки подключения (StrictMode в dev)
     expect(isConnectionLost(new Error('прочее'))).toBe(false);
   });
 
-  it('выход по инициативе клиента до подключения – отмена, после подключения – выход пользователя', () => {
-    expect(isAbortedBeforeConnect(DisconnectReason.CLIENT_INITIATED, false)).toBe(true);
-    expect(isAbortedBeforeConnect(DisconnectReason.CLIENT_INITIATED, true)).toBe(false);
-    expect(isAbortedBeforeConnect(DisconnectReason.SERVER_SHUTDOWN, false)).toBe(false);
-    expect(isAbortedBeforeConnect(undefined, false)).toBe(false);
+  it('отключение клиента считается выходом только после нажатия «Выйти»', () => {
+    expect(describeDisconnect(DisconnectReason.CLIENT_INITIATED)).toBeNull();
+    expect(describeDisconnect(DisconnectReason.CLIENT_INITIATED, true)).toEqual({ kind: 'left' });
+    expect(describeDisconnect(DisconnectReason.PARTICIPANT_REMOVED, true)).toEqual({
+      kind: 'removed',
+    });
   });
 });
 

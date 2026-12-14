@@ -153,8 +153,11 @@ export function useLocalMedia({
     ) => {
       let cancelled = false;
       let acquired: MediaStream | null = null;
-      open(kind, deviceId)
+      // StrictMode сразу отменяет первый эффект. Не открываем устройство для уже отменённого запроса.
+      Promise.resolve()
+        .then(() => (cancelled ? null : open(kind, deviceId)))
         .then((s) => {
+          if (!s) return;
           acquired = s;
           if (cancelled) {
             s.getTracks().forEach((t) => t.stop());

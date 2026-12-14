@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 
 import { loadDevicePrefs } from '@/shared/lib/device-prefs';
 import {
@@ -20,6 +21,15 @@ afterEach(() => {
 });
 
 describe('локальные устройства', () => {
+  it('при повторном запуске эффектов StrictMode запрашивает каждое устройство один раз', async () => {
+    const fake = installFakeMediaDevices();
+    const { result } = renderHook(() => useLocalMedia(), { wrapper: StrictMode });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(fake.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(fake.getUserMedia).toHaveBeenCalledWith({ video: true });
+    expect(fake.getUserMedia).toHaveBeenCalledWith({ audio: true });
+  });
+
   it('открывает камеру и микрофон по умолчанию и показывает списки устройств', async () => {
     installFakeMediaDevices();
     const { result } = renderHook(() => useLocalMedia());

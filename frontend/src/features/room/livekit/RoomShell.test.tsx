@@ -15,6 +15,7 @@ const lk = vi.hoisted(() => ({
   messages: [] as unknown[],
   send: vi.fn(),
   disconnect: vi.fn(),
+  leaveRequested: vi.fn(),
   setMic: vi.fn(),
   setCamera: vi.fn(),
   publishData: vi.fn().mockResolvedValue(undefined),
@@ -91,6 +92,7 @@ function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
             <RoomShell
               meeting={room}
               entry={entry}
+              onLeaveRequested={lk.leaveRequested}
               deviceNotice={null}
               onDismissNotice={() => undefined}
               onDeviceNotice={() => undefined}
@@ -120,6 +122,7 @@ beforeEach(() => {
   lk.messages = [];
   lk.send.mockReset().mockResolvedValue(undefined);
   lk.disconnect.mockReset();
+  lk.leaveRequested.mockReset();
   lk.publishData.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
@@ -132,6 +135,7 @@ describe('обновление во время входа', () => {
     expect(lk.disconnect).not.toHaveBeenCalled();
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
     expect(lk.disconnect).toHaveBeenCalledTimes(1);
+    expect(lk.leaveRequested).not.toHaveBeenCalled();
   });
 
   it('отключение уже подключённой комнаты оставляет LiveKit', () => {
@@ -193,6 +197,7 @@ describe('панель управления', () => {
     const user = userEvent.setup();
     renderShell(guestEntry);
     await user.click(screen.getByRole('button', { name: 'Выйти' }));
+    expect(lk.leaveRequested).toHaveBeenCalledBefore(lk.disconnect);
     expect(lk.disconnect).toHaveBeenCalled();
   });
 });

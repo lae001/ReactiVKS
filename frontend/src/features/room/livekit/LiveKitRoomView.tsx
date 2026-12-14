@@ -16,7 +16,6 @@ import { RoomMessage } from '../RoomMessage';
 import {
   connectionErrorDetail,
   describeDisconnect,
-  isAbortedBeforeConnect,
   isConnectionLost,
   type RoomEnd,
   roomEndText,
@@ -83,6 +82,7 @@ export function LiveKitRoomView({
 
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
+  const leaveRequested = useRef(false);
   useEffect(() => {
     if (end) return;
     const timer = window.setTimeout(() => {
@@ -175,13 +175,10 @@ export function LiveKitRoomView({
         connected.current = true;
       }}
       onDisconnected={(reason?: DisconnectReason) => {
+        const next = describeDisconnect(reason, leaveRequested.current);
+        if (!next) return;
         const wasConnected = connected.current;
         connected.current = false;
-        if (isAbortedBeforeConnect(reason, wasConnected)) return;
-        const next = describeDisconnect(reason);
-        // Завершение встречи и удаление участника: сохраненное состояние вкладки больше не нужно. Явный выход
-        // очищает RoomShell по кнопке «Выйти»: `CLIENT_INITIATED` приходит и при обновлении страницы (LiveKit
-        // отключается по beforeunload), а тогда состояние как раз должно сохраниться.
         if (next.kind === 'meeting_ended' || next.kind === 'removed') clearRoomState(meeting.id);
         if (!wasConnected && next.kind === 'lost') {
           setEnd((prev) => prev ?? { kind: 'connect_failed', detail: next.detail });
@@ -225,6 +222,9 @@ export function LiveKitRoomView({
       <RoomShell
         meeting={meeting}
         entry={entry}
+        onLeaveRequested={() => {
+          leaveRequested.current = true;
+        }}
         deviceNotice={deviceNotice}
         onDismissNotice={() => setDeviceNotice(null)}
         onDeviceNotice={setDeviceNotice}
