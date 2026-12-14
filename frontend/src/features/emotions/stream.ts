@@ -4,19 +4,32 @@ import type { AnalysisState, SnapshotParticipant } from '@/shared/api/types';
 import { EMOTION_LABELS } from '@/shared/config/emotions';
 
 const state = z.enum(['analyzing', 'no_face', 'camera_off', 'no_consent', 'left']);
+const timestamp = z
+  .string()
+  .datetime({ offset: true })
+  .refine((value) => Number.isFinite(Date.parse(value)));
 const sample = z.object({
-  ts: z.string().datetime(),
+  ts: timestamp,
   dominant: z.enum(EMOTION_LABELS),
   confidence: z.number().min(0).max(1),
   p: z.array(z.number().min(0).max(1)).length(7),
 });
-const participant = z.object({
+const participantIdentity = z.object({
   participant_id: z.string(),
   display_name: z.string(),
   role: z.enum(['organizer', 'guest']),
-  state,
-  last: sample.nullable(),
 });
+const participant = z.discriminatedUnion('state', [
+  participantIdentity.extend({ state: z.literal('analyzing'), last: sample.nullable() }),
+  participantIdentity.extend({
+    state: state.exclude(['analyzing']),
+    // Для no_face и camera_off realtime-service может прислать только время отсчёта.
+    last: z
+      .object({ ts: timestamp })
+      .nullable()
+      .transform(() => null),
+  }),
+]);
 const analysis = z.enum(['active', 'degraded', 'unavailable', 'off']);
 const message = z.discriminatedUnion('type', [
   z.object({
@@ -35,7 +48,7 @@ const message = z.discriminatedUnion('type', [
       z.object({
         participant_id: z.string(),
         state,
-        ts: z.string().datetime(),
+        ts: timestamp,
         dominant: z.enum(EMOTION_LABELS).optional(),
         confidence: z.number().min(0).max(1).optional(),
         p: z.array(z.number().min(0).max(1)).length(7).optional(),
@@ -62,6 +75,15 @@ export const emptyEmotions = (): EmotionData => ({
   participants: [],
   history: {},
 });
+
+// Date.parse учитывает смещение, но отбрасывает доли миллисекунды.
+// В одной миллисекунде порядок задаёт оставшаяся часть десятичной дроби.
+function isLater(value: string, previous: string) {
+  const difference = Date.parse(value) - Date.parse(previous);
+  if (difference !== 0) return difference > 0;
+  const fraction = (ts: string) => (ts.match(/\.(\d+)/)?.[1] ?? '').replace(/0+$/, '');
+  return fraction(value) > fraction(previous);
+}
 
 /** Чужая встреча, неверный порядок меток и некорректные пакеты не изменяют данные. */
 export function reduceEmotions(
@@ -115,12 +137,9 @@ export function reduceEmotions(
   for (const item of m.items) {
     const index = next.participants.findIndex((p) => p.participant_id === item.participant_id);
     const previous = next.participants[index];
-    if (!previous || (previous.last && item.ts <= previous.last.ts)) continue;
-    if (
-      (previous.state === 'no_consent' || previous.state === 'left') &&
-      item.state === 'analyzing'
-    )
-      continue;
+    if (!previous || (previous.last && !isLater(item.ts, previous.last.ts))) continue;
+    // После отзыва согласия или выхода только participant.status или snapshot возобновляет анализ.
+    if (previous.state === 'no_consent' || previous.state === 'left') continue;
     const last = item.state === 'analyzing' ? sample.safeParse(item) : null;
     next.participants[index] = {
       ...previous,
@@ -136,7 +155,7 @@ export function reduceEmotions(
         .filter((p) => Date.parse(p.ts) >= cutoff)
         .slice(-1500);
     }
-    if (!next.lastTs || item.ts > next.lastTs) next.lastTs = item.ts;
+    if (!next.lastTs || isLater(item.ts, next.lastTs)) next.lastTs = item.ts;
   }
   return next;
 }

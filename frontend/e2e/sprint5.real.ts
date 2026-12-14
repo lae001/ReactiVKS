@@ -176,7 +176,8 @@ test('контракт UC-4–UC-5: эмоции, отметка, reconnect, о�
   await expect(page.getByText('Идет анализ эмоций', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Эмоции', exact: true }).click();
   const panel = page.getByRole('tabpanel');
-  const ts = new Date().toISOString();
+  // Формат datetime.isoformat() из realtime-service.
+  const ts = new Date().toISOString().replace('Z', '123+00:00');
   socket!.send(
     JSON.stringify({
       type: 'emotion.update',

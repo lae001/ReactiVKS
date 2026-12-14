@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+
 import { EmotionLegend } from '@/features/reports/EmotionLegend';
 import type { Report, Series } from '@/shared/api/types';
 import { EMOTION_LABELS } from '@/shared/config/emotions';
@@ -6,9 +8,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/sha
 import { EmotionTag } from '@/shared/ui/emotion-icon';
 
 import { EmotionDistribution } from './EmotionDistribution';
-import { EmotionTimeline } from './EmotionTimeline';
 import { ParticipantsTable } from './ParticipantsTable';
 import { secondsFromStart } from './time';
+
+const EmotionTimeline = lazy(async () => ({
+  default: (await import('./EmotionTimeline')).EmotionTimeline,
+}));
 
 function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
   return (
@@ -21,11 +26,20 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
 }
 
 /** Отчет завершенной встречи (UC-5): сводка, график по времени, распределение, отметки, участники. */
-export function MeetingReport({ report, series }: { report: Report; series: Series }) {
+export function MeetingReport({
+  report,
+  series,
+  timelineStatus,
+}: {
+  report: Report;
+  series?: Series;
+  timelineStatus?: React.ReactNode;
+}) {
   const { overall, participants } = report.summary;
-  const top = [...EMOTION_LABELS].sort(
+  const top = EMOTION_LABELS.filter((emotion) => overall.distribution[emotion] > 0).sort(
     (a, b) => overall.distribution[b] - overall.distribution[a],
   )[0];
+  const hasTimeline = series?.points.some((point) => point.p !== null);
   const analyzed = participants.filter((p) => p.distribution).length;
 
   return (
@@ -37,13 +51,13 @@ export function MeetingReport({ report, series }: { report: Report; series: Seri
       <dl className="grid gap-3 sm:grid-cols-3">
         <Stat
           label="Чаще всего"
-          value={top ? <EmotionTag label={top} surface="line" /> : '—'}
+          value={top ? <EmotionTag label={top} surface="line" /> : 'Нет данных'}
           hint={top ? formatPercent(overall.distribution[top]) + ' времени встречи' : undefined}
         />
         <Stat
           label="Доля негативных эмоций"
-          value={formatPercent(overall.negative_share)}
-          hint="Гнев, отвращение, страх, грусть"
+          value={top ? formatPercent(overall.negative_share) : 'Нет данных'}
+          hint={top ? 'Гнев, отвращение, страх, грусть' : undefined}
         />
         <Stat
           label="Проанализировано"
@@ -60,13 +74,26 @@ export function MeetingReport({ report, series }: { report: Report; series: Seri
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <EmotionTimeline
-            series={series}
-            markers={report.markers}
-            startedAt={report.meeting.started_at}
-            durationS={report.meeting.duration_s}
-          />
-          <EmotionLegend />
+          {timelineStatus ??
+            (hasTimeline && series ? (
+              <Suspense
+                fallback={
+                  <p role="status" className="h-72 md:h-80">
+                    Загружаем график…
+                  </p>
+                }
+              >
+                <EmotionTimeline
+                  series={series}
+                  markers={report.markers}
+                  startedAt={report.meeting.started_at}
+                  durationS={report.meeting.duration_s}
+                />
+              </Suspense>
+            ) : (
+              <p className="text-sm text-muted-foreground">В выбранном ряду нет оценок эмоций.</p>
+            ))}
+          {hasTimeline && !timelineStatus && <EmotionLegend />}
         </CardContent>
       </Card>
 
@@ -77,7 +104,11 @@ export function MeetingReport({ report, series }: { report: Report; series: Seri
             <CardDescription>Как часто встречался каждый класс.</CardDescription>
           </CardHeader>
           <CardContent>
-            <EmotionDistribution distribution={overall.distribution} />
+            {top ? (
+              <EmotionDistribution distribution={overall.distribution} />
+            ) : (
+              <p className="text-sm text-muted-foreground">Нет данных для распределения.</p>
+            )}
           </CardContent>
         </Card>
 

@@ -7,7 +7,7 @@ import { paths } from '@/shared/config/routes';
 
 /** UC-1. Вход организатора. */
 export function LoginPage() {
-  const { registrationEnabled } = useAuthConfig();
+  const { registrationEnabled, passwordResetEnabled } = useAuthConfig();
   const passwordChanged = useLoginNotice((s) => s.notice) === 'password_changed';
   return (
     <div className="flex flex-col gap-6">
@@ -23,6 +23,14 @@ export function LoginPage() {
         </p>
       ) : null}
       <LoginForm />
+      {passwordResetEnabled ? (
+        <Link
+          to={paths.resetPassword}
+          className="self-start text-sm font-medium text-primary hover:underline"
+        >
+          Забыли пароль?
+        </Link>
+      ) : null}
       {registrationEnabled ? (
         <p className="text-sm text-muted-foreground">
           Нет аккаунта?{' '}

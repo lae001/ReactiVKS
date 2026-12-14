@@ -11,6 +11,7 @@ import { MeetingPage } from '@/pages/MeetingPage';
 import { MeetingsPage } from '@/pages/MeetingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 /**
@@ -20,6 +21,10 @@ import { SettingsPage } from '@/pages/SettingsPage';
  */
 export const routes: RouteObject[] = [
   { index: true, element: <Navigate to="/meetings" replace /> },
+  {
+    element: <AuthLayout />,
+    children: [{ path: 'reset-password', element: <ResetPasswordPage /> }],
+  },
   {
     element: <GuestOnly />,
     children: [

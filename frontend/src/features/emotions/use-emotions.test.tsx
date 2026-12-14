@@ -136,3 +136,44 @@ it('после reconnect сохраняет предыдущую историю 
     expect.objectContaining({ query: { since: ts, resolution: '1s' } }),
   );
 });
+
+it('свежий отсчёт восстанавливает панель после паузы без повторного сообщения о состоянии ML', () => {
+  const { result } = renderHook(() => useEmotions('m', true));
+  const socket = Socket.instances[0]!;
+  act(() =>
+    socket.receive({
+      type: 'subscribed',
+      meeting_id: 'm',
+      snapshot: {
+        labels: EMOTION_LABELS,
+        analysis: { state: 'active' },
+        participants: [
+          {
+            participant_id: 'p',
+            display_name: 'Гость',
+            role: 'guest',
+            state: 'analyzing',
+            last: null,
+          },
+        ],
+      },
+    }),
+  );
+  act(() => vi.advanceTimersByTime(6000));
+  expect(result.current.status).toContain('Данные устарели');
+  const item = {
+    participant_id: 'p',
+    state: 'analyzing',
+    ts: new Date().toISOString(),
+    dominant: 'happy',
+    confidence: 0.7,
+    p: [0, 0, 0, 0.7, 0, 0, 0.3],
+  };
+  act(() => socket.receive({ type: 'emotion.update', meeting_id: 'm', items: [item] }));
+  expect(result.current.data.analysis).toBe('active');
+  expect(result.current.data.participants[0]?.last?.dominant).toBe('happy');
+  act(() => socket.receive({ type: 'analysis.status', meeting_id: 'm', state: 'unavailable' }));
+  act(() => socket.receive({ type: 'emotion.update', meeting_id: 'm', items: [item] }));
+  expect(result.current.data.analysis).toBe('unavailable');
+  expect(result.current.data.participants[0]?.last).toBeNull();
+});

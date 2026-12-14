@@ -1,4 +1,4 @@
-import { apiFetch } from '@/shared/api/client';
+import { apiFetch, apiResponse } from '@/shared/api/client';
 import { resolveApiMode } from '@/shared/api/meetings';
 import type { components } from '@/shared/api/schema';
 import { clearSession, setSession } from '@/shared/api/session';
@@ -42,6 +42,22 @@ export async function logout(): Promise<void> {
 
 export function fetchAuthConfig(): Promise<AuthConfig> {
   return apiFetch<AuthConfig>('/api/v1/auth/config', { auth: false });
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await apiResponse('/api/v1/auth/password-reset/request', {
+    method: 'POST',
+    body: { email },
+    auth: false,
+  });
+}
+
+export async function confirmPasswordReset(token: string, password: string): Promise<void> {
+  await apiResponse('/api/v1/auth/password-reset/confirm', {
+    method: 'POST',
+    body: { token, new_password: password },
+    auth: false,
+  });
 }
 
 export function fetchProfile(): Promise<User> {

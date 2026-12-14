@@ -1,14 +1,18 @@
 import { expect, type Page } from '@playwright/test';
 
 /** Запоминает все RTCPeerConnection страницы, чтобы читать getStats(): объекта Room из теста не достать. */
-export const TRACK_PEER_CONNECTIONS = () => {
+export const TRACK_PEER_CONNECTIONS = (relayOnly = false) => {
   const w = window as unknown as { __pcs: RTCPeerConnection[] };
   w.__pcs = [];
   const Native = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Native {
     constructor(config?: RTCConfiguration) {
-      super(config);
+      super(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config);
       w.__pcs.push(this);
+    }
+
+    override setConfiguration(config: RTCConfiguration) {
+      super.setConfiguration(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config);
     }
   };
 };

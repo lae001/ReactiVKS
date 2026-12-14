@@ -223,6 +223,7 @@ test('UC-5: история, фильтры, отчёт, скачанные CSV �
   await expect(page.getByRole('heading', { name: 'Отчет по эмоциям' })).toBeVisible({
     timeout: 10_000,
   });
+  await expect(page.getByRole('img', { name: /График вероятностей/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('report-ready.png') });
   const pdfDownload = page.waitForEvent('download');
   await page.getByText('Скачать PDF').click();
@@ -281,4 +282,20 @@ test('администратор: подтверждение блокировк�
     .click();
   await expect(page.getByText('Активен', { exact: true })).toBeVisible();
   await expect(page.getByText(/Сервис пока не предоставляет этот раздел/)).toHaveCount(2);
+});
+
+test('мобильная навигация администратора помещается и имеет доступные названия', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await fixture(page, 'admin');
+  await page.goto('/meetings');
+  const nav = page.getByRole('navigation', { name: 'Основная навигация' });
+  await expect(nav.getByRole('link', { name: 'Встречи' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Настройки' })).toBeVisible();
+  expect(
+    await page.getByRole('banner').evaluate((header) => header.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await nav.getByRole('link', { name: 'Администрирование' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
 });
