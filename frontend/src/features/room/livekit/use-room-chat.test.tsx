@@ -87,6 +87,22 @@ describe('история чата', () => {
     expect(loadChat('m-1').map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
   });
 
+  it('сброс потока LiveKit при перезагрузке не затирает сообщения, пришедшие во время звонка', () => {
+    saveChat('m-1', [stored(1)]);
+    const { hook } = setup({ live: [liveMsg(2)] });
+    hook.rerender({ connected: false, live: [] });
+    hook.unmount();
+    expect(setup().hook.result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+  });
+
+  it('после выхода отключение LiveKit не записывает старую историю заново', () => {
+    saveChat('m-1', [stored(1)]);
+    const { hook } = setup({ live: [liveMsg(2)] });
+    sessionStorage.clear();
+    hook.rerender({ connected: false, live: [] });
+    expect(loadChat('m-1')).toEqual([]);
+  });
+
   it('одно и то же сообщение из хранилища и из живого потока не дублируется', () => {
     saveChat('m-1', [stored(1)]);
     const { hook } = setup({ live: [liveMsg(1)] });

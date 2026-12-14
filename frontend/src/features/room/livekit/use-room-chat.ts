@@ -70,10 +70,11 @@ export function useRoomChat({
     [stored, received, liveMessages],
   );
 
-  // Хранилище вкладки обновляется при каждом изменении (не состояние: setState здесь не нужен)
+  // При выгрузке страницы LiveKit сбрасывает поток чата. Не затираем им историю
+  // и не восстанавливаем её после явного выхода, когда хранилище уже очищено.
   useEffect(() => {
-    saveChat(meetingId, messages);
-  }, [meetingId, messages]);
+    if (connected && messages.length > 0) saveChat(meetingId, messages);
+  }, [connected, meetingId, messages]);
 
   // Свежие значения для обработчиков, которые живут дольше одного рендера
   const latest = useRef({ messages, humans, selfIdentity, publish });
