@@ -19,7 +19,7 @@ function SessionCheck() {
 function SessionUnavailable() {
   const { retry } = useAuth();
   return (
-    <div className="grid min-h-dvh place-items-center px-6">
+    <div className="grid min-h-dvh place-items-center bg-background px-6">
       <div className="flex max-w-sm flex-col items-start gap-4" role="alert">
         <h1 className="text-xl font-semibold">Нет связи с сервером</h1>
         <p className="text-sm text-muted-foreground">
