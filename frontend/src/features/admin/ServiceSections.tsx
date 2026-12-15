@@ -104,7 +104,10 @@ export function ServiceSections() {
         ) : (
           <ul className="divide-y rounded-xl border">
             {rows.map((meeting) => (
-              <li key={meeting.id} className="flex flex-wrap justify-between gap-3 p-4">
+              <li
+                key={meeting.id}
+                className="flex flex-wrap justify-between gap-3 p-4 wrap-anywhere"
+              >
                 <span>
                   {meeting.title} · {statusLabels[meeting.status]}
                 </span>
@@ -113,7 +116,7 @@ export function ServiceSections() {
             ))}
           </ul>
         )}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             disabled={meetings.isFetching}
@@ -148,7 +151,7 @@ export function ServiceSections() {
             </p>
             <dl className="grid gap-3 sm:grid-cols-2">
               {Object.entries(health.data.components).map(([name, component]) => (
-                <div key={name} className="rounded-lg border p-3">
+                <div key={name} className="rounded-lg border p-3 wrap-anywhere">
                   <dt className="font-medium">{name}</dt>
                   <dd>
                     {healthLabels[component.status]}

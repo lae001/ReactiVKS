@@ -129,7 +129,7 @@ function MeetingDetails({ meeting }: { meeting: Meeting }) {
       {open && (
         <Card className="max-w-2xl">
           <CardHeader>
-            <CardTitle>Ссылка-приглашение</CardTitle>
+            <CardTitle as="h2">Ссылка-приглашение</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <p className="rounded-md border bg-muted px-3 py-2 text-sm break-all">
@@ -159,7 +159,7 @@ function MeetingDetails({ meeting }: { meeting: Meeting }) {
         {editing ? (
           <Card>
             <CardHeader>
-              <CardTitle>Изменить встречу</CardTitle>
+              <CardTitle as="h2">Изменить встречу</CardTitle>
             </CardHeader>
             <CardContent>
               <MeetingEditForm meeting={meeting} onDone={() => setEditing(false)} />

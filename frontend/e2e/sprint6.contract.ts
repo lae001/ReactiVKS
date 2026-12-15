@@ -319,4 +319,19 @@ test('мобильная навигация администратора пом�
   ).toBeLessThanOrEqual(320);
   await nav.getByRole('link', { name: 'Администрирование' }).click();
   await expect(page).toHaveURL(/\/admin$/);
+  const block = page.getByRole('button', { name: 'Заблокировать: Участник' });
+  await expect(block).toBeVisible();
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 640 });
+    await block.scrollIntoViewIfNeeded();
+    await expect(block).toBeInViewport({ ratio: 1 });
+    await block.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
 });

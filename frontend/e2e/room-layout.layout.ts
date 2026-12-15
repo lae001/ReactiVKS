@@ -150,3 +150,30 @@ test('после выхода из комнаты прокрутка стран�
   ]);
   expect(overflow).toEqual(['visible', 'visible']);
 });
+
+test('подтверждение завершения ВК удерживает фокус и возвращает его после Escape', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/room/m-active');
+  const end = page.getByRole('button', { name: 'Завершить встречу', exact: true });
+  await end.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('alertdialog');
+  const cancel = dialog.getByRole('button', { name: 'Отмена' });
+  const confirm = dialog.getByRole('button', { name: 'Завершить встречу' });
+  await expect(cancel).toBeFocused();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Shift+Tab');
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(end).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/room\/m-active$/);
+});
