@@ -57,16 +57,23 @@ async function isInvalidCredentials(response: Response): Promise<boolean> {
  */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   const useAuth = options.auth !== false;
-  const sentToken = useAuth ? useSessionStore.getState().accessToken : null;
+  const { revision, accessToken } = useSessionStore.getState();
+  const sentToken = useAuth ? accessToken : null;
   let response = await send(path, options, sentToken);
 
   // invalid_credentials (неверный текущий пароль при его смене) – ответ по существу, а не просроченный токен:
   // обмен refresh-токена и повтор здесь не нужны и только отозвали бы сессию.
   if (response.status === 401 && useAuth && !(await isInvalidCredentials(response))) {
     // Если токен уже сменили, пока запрос был в пути, обмен делать не нужно – хватит повтора
-    const current = useSessionStore.getState().accessToken;
-    const fresh = current !== sentToken && current ? current : await refreshSession();
-    if (fresh) response = await send(path, options, fresh);
+    const current = useSessionStore.getState();
+    if (current.revision === revision) {
+      const fresh =
+        current.accessToken !== sentToken && current.accessToken
+          ? current.accessToken
+          : await refreshSession();
+      if (fresh && useSessionStore.getState().revision === revision)
+        response = await send(path, options, fresh);
+    }
   }
 
   if (!response.ok) throw await toApiError(response);
