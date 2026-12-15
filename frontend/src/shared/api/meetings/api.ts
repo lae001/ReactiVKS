@@ -45,7 +45,10 @@ export interface MeetingsApi {
    * PUT /participants/me/consent. Гость – по Participant-токену; организатор передает
    * `meetingId` и идет по Bearer.
    */
-  setConsent(decision: ConsentChange, options?: { meetingId?: string }): Promise<ConsentResult>;
+  setConsent(
+    decision: ConsentChange,
+    options?: { meetingId?: string; noticeVersion?: string },
+  ): Promise<ConsentResult>;
   /** Новый токен LiveKit гостю после перезагрузки вкладки (по Participant-токену). */
   rejoin(): Promise<JoinResult>;
 }

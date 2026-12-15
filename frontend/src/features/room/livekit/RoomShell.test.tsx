@@ -457,8 +457,9 @@ describe('согласие на анализ (PUT /participants/me/consent)', ()
       consent_notice: { version: 'v2', text_md: 'Новый текст уведомления' },
     });
     const user = userEvent.setup();
-    renderShell(guestEntry);
+    renderShell({ ...guestEntry, noticeVersion: 'v1' });
     await user.click(toggle());
+    expect(set).toHaveBeenCalledWith('granted', { noticeVersion: 'v1' });
 
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Обновилось уведомление об анализе эмоций',
@@ -467,9 +468,14 @@ describe('согласие на анализ (PUT /participants/me/consent)', ()
     expect(within(dialog).getByText('Новый текст уведомления')).toBeVisible();
     expect(set).toHaveBeenCalledTimes(1);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Разрешаю анализ' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await user.click(toggle());
+    expect(set).toHaveBeenCalledTimes(1);
+    const reopened = await screen.findByRole('alertdialog');
+    await user.click(within(reopened).getByRole('button', { name: 'Разрешаю анализ' }));
     await waitFor(() => expect(set).toHaveBeenCalledTimes(2));
-    expect(set).toHaveBeenLastCalledWith('granted', undefined);
+    expect(set).toHaveBeenLastCalledWith('granted', { noticeVersion: 'v2' });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 
 import { expectConnected, startLocalMeeting } from './local-meeting';
 import {
@@ -125,6 +125,54 @@ test('организатор и гость сохраняют связь и ча
   page: org,
   browser,
 }) => {
+  await withLocalParticipants(org, browser, checkOrganizerReload);
+});
+
+test('при возврате по ссылке гость отказывается от анализа без смены участника', async ({
+  page: org,
+  browser,
+}) => {
+  await withLocalParticipants(org, browser, async (host, guest) => {
+    const invite = await startLocalMeeting(host, new URL(localInvite()).origin, true);
+    await fillGuestLobby(guest, invite.href);
+    const enter = guest.getByRole('button', { name: 'Войти во встречу' });
+    const toggle = guest.getByRole('button', { name: 'Анализ моих эмоций' });
+    const self = guest.locator('[data-lk-local-participant="true"][data-participant-identity]');
+    await guest.getByRole('radio', { name: /Разрешаю анализ/ }).check();
+    await enter.click();
+    await expectConnected(guest);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const identity = await self.getAttribute('data-participant-identity');
+    if (!identity) throw new Error('Нет идентификатора гостя');
+    await guest.goto(invite.href);
+    await expect(guest.getByLabel('Как вас представить')).toHaveValue('Media Test');
+    await expect(guest.getByRole('radio', { checked: true })).toHaveCount(0);
+    await guest.getByRole('radio', { name: /Участвую без анализа/ }).check();
+    const saved = guest.waitForResponse('**/api/v1/participants/me/consent');
+    await enter.click();
+    const response = await saved;
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toMatchObject({ consent_state: 'revoked' });
+    await expectConnected(guest);
+    await expect(self).toHaveAttribute('data-participant-identity', identity);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await guest.reload();
+    await expectConnected(guest);
+    await expect(self).toHaveAttribute('data-participant-identity', identity);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await host.getByRole('button', { name: 'Завершить встречу' }).click();
+    await host.getByRole('alertdialog').getByRole('button', { name: 'Завершить встречу' }).click();
+    await expect(guest.getByRole('heading', { name: 'Встреча завершена' })).toBeVisible({
+      timeout: 20000,
+    });
+  });
+});
+
+async function withLocalParticipants(
+  org: Page,
+  browser: Browser,
+  check: (host: Page, guest: Page) => Promise<void>,
+) {
   test.skip(
     process.env.E2E_LOCAL_REGISTRATION !== '1',
     'Только временный локальный стенд с регистрацией',
@@ -137,10 +185,7 @@ test('организатор и гость сохраняют связь и ча
       const guestBrowser = await browser.browserType().launch();
       try {
         const options = { permissions: ['camera', 'microphone'] };
-        await checkOrganizerReload(
-          await hostBrowser.newPage(options),
-          await guestBrowser.newPage(options),
-        );
+        await check(await hostBrowser.newPage(options), await guestBrowser.newPage(options));
       } finally {
         await guestBrowser.close();
       }
@@ -150,12 +195,12 @@ test('организатор и гость сохраняют связь и ча
   } else {
     const guest = await browser.newPage();
     try {
-      await checkOrganizerReload(org, guest);
+      await check(org, guest);
     } finally {
       await guest.context().close();
     }
   }
-});
+}
 
 async function checkOrganizerReload(org: Page, guest: Page) {
   const origin = new URL(localInvite()).origin;

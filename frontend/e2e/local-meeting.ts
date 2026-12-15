@@ -9,8 +9,8 @@ export function expectConnected(page: Page) {
   });
 }
 
-/** Новая локальная встреча без анализа эмоций, отдельная учётная запись на каждый запуск. */
-export async function startLocalMeeting(org: Page, origin: string) {
+/** Новая локальная встреча, по умолчанию без анализа эмоций, отдельная учётная запись на каждый запуск. */
+export async function startLocalMeeting(org: Page, origin: string, analysisEnabled = false) {
   if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
     throw new Error('Нужен локальный стенд');
   await org.addInitScript(TRACK_PEER_CONNECTIONS);
@@ -21,7 +21,7 @@ export async function startLocalMeeting(org: Page, origin: string) {
   await org.getByRole('button', { name: 'Создать аккаунт' }).click();
   await org.getByRole('link', { name: /Запланировать/ }).click();
   await org.getByLabel('Название', { exact: true }).pressSequentially('Reload');
-  await org.getByRole('checkbox', { name: /Анализировать эмоции/ }).uncheck();
+  await org.getByRole('checkbox', { name: /Анализировать эмоции/ }).setChecked(analysisEnabled);
   await org.getByRole('button', { name: 'Создать и получить ссылку' }).click();
   const invite = new URL((await org.locator('p.break-all').innerText()).trim());
   expect(invite.origin).toBe(origin);

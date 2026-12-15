@@ -354,6 +354,26 @@ describe('лобби участника', () => {
       expect(router.state.location.pathname).toBe('/room/m-active');
     });
 
+    it('длинный Retry-After не продлевает ожидание сверх десяти минут', async () => {
+      const join = vi
+        .spyOn(meetingsApi, 'joinMeeting')
+        .mockRejectedValueOnce(notStarted())
+        .mockRejectedValueOnce(
+          new ApiError({
+            status: 429,
+            code: 'too_many_requests',
+            message: 'slow',
+            retryAfter: 900,
+          }),
+        );
+      await submitAndWait();
+      expect(screen.getByRole('radio', { name: /Разрешаю анализ/ })).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      await act(() => vi.advanceTimersByTimeAsync(595000));
+      expect(screen.getByRole('alert')).toHaveTextContent(/не началась за 10 минут/);
+      expect(join).toHaveBeenCalledTimes(2);
+    });
+
     it('429 без Retry-After: обычный интервал 5 секунд', async () => {
       const spy = vi
         .spyOn(meetingsApi, 'joinMeeting')
@@ -586,6 +606,57 @@ describe('лобби: повторный вход в той же вкладке 
     ).toBeVisible();
     expect(document.body).not.toHaveTextContent('по этой ссылке');
     expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it('при возврате по ссылке применяет отказ до повторного входа тем же участником', async () => {
+    const router = renderLobby('demoactive');
+    await enter(router);
+    const first = (router.state.location.state as { participantId: string }).participantId;
+    const setConsent = vi.spyOn(meetingsApi, 'setConsent');
+    const rejoin = vi.spyOn(meetingsApi, 'rejoin');
+    const user = userEvent.setup();
+    await act(() => router.navigate('/j/demoactive'));
+    await user.click(await screen.findByRole('radio', { name: /Участвую без анализа/ }));
+    await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/room/m-active'));
+    expect(setConsent).toHaveBeenCalledBefore(rejoin);
+    expect(router.state.location.state).toMatchObject({ participantId: first, consent: 'revoked' });
+    const people = await meetingsApi.listParticipants('m-active');
+    expect(people.find((p) => p.id === first)?.consent_state).toBe('revoked');
+  });
+
+  it('при сбое сохранения отказа остаётся в лобби и не создаёт второго участника', async () => {
+    const router = renderLobby('demoactive');
+    await enter(router);
+    const token = getParticipantToken();
+    const join = vi.spyOn(meetingsApi, 'joinMeeting');
+    const rejoin = vi.spyOn(meetingsApi, 'rejoin');
+    vi.spyOn(meetingsApi, 'setConsent').mockRejectedValueOnce(
+      new ApiError({ status: 0, code: 'network_error', message: 'offline' }),
+    );
+    await act(() => router.navigate('/j/demoactive'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: /Участвую без анализа/ }));
+    await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Проверьте соединение/);
+    expect(getParticipantToken()).toBe(token);
+    expect(rejoin).not.toHaveBeenCalled();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('при заполненной комнате не заменяет повторный вход новым участником', async () => {
+    const router = renderLobby('demoactive');
+    await enter(router);
+    const join = vi.spyOn(meetingsApi, 'joinMeeting');
+    vi.spyOn(meetingsApi, 'rejoin').mockRejectedValueOnce(
+      new ApiError({ status: 409, code: 'meeting_full', message: 'full' }),
+    );
+    await act(() => router.navigate('/j/demoactive'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: /Разрешаю анализ/ }));
+    await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/10 участников/);
+    expect(join).not.toHaveBeenCalled();
   });
 
   it('токен, неизвестный серверу (401), забывается, и вход идет обычным путем', async () => {
