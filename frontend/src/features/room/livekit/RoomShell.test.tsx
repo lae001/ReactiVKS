@@ -23,6 +23,10 @@ const lk = vi.hoisted(() => ({
   onSync: undefined as ((message: unknown) => void) | undefined,
 }));
 
+vi.mock('./use-live-chat', () => ({
+  useLiveChat: () => ({ chatMessages: lk.messages, send: lk.send }),
+}));
+
 vi.mock('@livekit/components-react', () => ({
   useParticipants: () => lk.participants,
   useDataChannel: (topic: string, onMessage: (message: unknown) => void) => {
@@ -31,7 +35,6 @@ vi.mock('@livekit/components-react', () => ({
     return { send: vi.fn(), isSending: false, message: undefined };
   },
   useConnectionState: () => lk.state,
-  useChat: () => ({ chatMessages: lk.messages, send: lk.send, isSending: false }),
   useLocalParticipant: () => ({
     localParticipant: {
       identity: 'p_org',
@@ -246,7 +249,7 @@ describe('чат (lk.chat)', () => {
     expect(within(list).getByText(/^Вы ·/)).toBeInTheDocument();
   });
 
-  it('отправка идет через useChat; сбой отправки – сообщение', async () => {
+  it('отправляет текст через LiveKit и показывает ошибку при сбое', async () => {
     const user = userEvent.setup();
     renderShell(guestEntry);
     await user.click(screen.getByRole('button', { name: 'Чат' }));

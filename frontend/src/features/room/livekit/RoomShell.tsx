@@ -2,7 +2,6 @@ import { useEmotions } from '@/features/emotions/use-emotions';
 import { LiveEmotionPanel } from '@/features/emotions/LiveEmotionPanel';
 import {
   RoomAudioRenderer,
-  useChat,
   useConnectionState,
   useDataChannel,
   useLocalParticipant,
@@ -46,6 +45,7 @@ import { isAgent, isService, roomParticipants } from './participants';
 import { ReactionsOverlay } from './ReactionsOverlay';
 import { type PublishData, REACTION_TOPIC, useReactions } from './reactions';
 import { clearRoomState, saveDevices } from './room-state';
+import { useLiveChat } from './use-live-chat';
 import { useRoomChat } from './use-room-chat';
 import { RoomGallery } from './RoomGallery';
 import type { LiveKitMeeting } from './LiveKitRoomView';
@@ -94,8 +94,7 @@ export function RoomShell({
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, microphoneTrack } =
     useLocalParticipant();
   const mic = microphoneTrack?.audioTrack;
-  // Чат на LiveKit (тема lk.chat): история живет, пока открыта вкладка, и нигде не сохраняется
-  const chat = useChat();
+  const chat = useLiveChat(room);
   // Реакции (эмодзи) идут по каналу данных, без гарантии доставки; в чат они не попадают
   const publish = useCallback<PublishData>(
     (data, options) => localParticipant.publishData(data as Uint8Array<ArrayBuffer>, options),

@@ -12,8 +12,10 @@ import { MicLevel } from './MicLevel';
 
 /** Левая колонка лобби: превью камеры, переключатели, выбор устройств и уровень микрофона. */
 export function DevicePreview({ media, displayName }: { media: LocalMedia; displayName: string }) {
-  const { stream, cameraStatus, micStatus, cameraOn, micOn } = media;
-  const showVideo = cameraStatus === 'ready' && stream && cameraOn;
+  const { stream, cameraStatus, micStatus } = media;
+  const cameraOn = cameraStatus === 'ready' && media.cameraOn;
+  const micOn = micStatus === 'ready' && media.micOn;
+  const showVideo = stream && cameraOn;
   const [toneError, setToneError] = useState(false);
   const errors = [media.cameraError, media.micError].filter((e): e is string => e !== null);
 
@@ -57,7 +59,7 @@ export function DevicePreview({ media, displayName }: { media: LocalMedia; displ
         <div className="absolute inset-x-0 bottom-0 flex justify-center gap-2 bg-gradient-to-t from-room/80 to-transparent p-3">
           <Button
             type="button"
-            variant={micOn ? 'room' : 'destructive'}
+            variant={micOn || micStatus === 'pending' ? 'room' : 'destructive'}
             size="icon"
             onClick={media.toggleMic}
             disabled={micStatus !== 'ready'}
@@ -68,7 +70,7 @@ export function DevicePreview({ media, displayName }: { media: LocalMedia; displ
           </Button>
           <Button
             type="button"
-            variant={cameraOn ? 'room' : 'destructive'}
+            variant={cameraOn || cameraStatus === 'pending' ? 'room' : 'destructive'}
             size="icon"
             onClick={media.toggleCamera}
             disabled={cameraStatus !== 'ready'}

@@ -60,11 +60,15 @@ test('превью не сдвигается, индикатор камеры у
     await expect(spinner).toHaveCSS('animation-timing-function', 'linear');
     await expect(spinner).toHaveCSS('animation-duration', '1.4s');
   }
-  const camera = page.getByRole('button', { name: 'Выключить камеру' });
+  const camera = page.getByRole('button', { name: /^(Включить|Выключить) камеру$/ });
   const top = () => camera.evaluate((button) => button.getBoundingClientRect().top);
+  await expect(camera).toBeDisabled();
+  await expect(camera).toHaveAttribute('aria-pressed', 'false');
   const before = await top();
   await page.evaluate(() => document.dispatchEvent(new Event('allow-test-camera')));
   await expect(camera).toBeEnabled();
+  await expect(camera).toHaveAccessibleName('Выключить камеру');
+  await expect(camera).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('meter')).toBeVisible();
   await expect(status).toHaveCount(0);
   expect(Math.abs((await top()) - before)).toBeLessThan(1);
@@ -126,6 +130,76 @@ test('организатор и гость сохраняют связь и ча
   browser,
 }) => {
   await withLocalParticipants(org, browser, checkOrganizerReload);
+});
+
+async function joinWithoutDevices(guest: Page, invite: URL, name: string) {
+  await guest.addInitScript(TRACK_PEER_CONNECTIONS);
+  await guest.addInitScript(() => {
+    MediaDevices.prototype.getUserMedia = async () => {
+      document.documentElement.dataset.captureRequested = 'yes';
+      throw new DOMException('Доступ запрещён', 'NotAllowedError');
+    };
+  });
+  await guest.goto(invite.href);
+  await expect(guest.getByRole('alert')).toContainText('не дал доступ к камере');
+  await expect(guest.getByRole('alert')).toContainText('не дал доступ к микрофону');
+  await expect(guest.getByRole('button', { name: 'Включить камеру' })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Включить микрофон' })).toBeVisible();
+  await expect(guest.locator('html')).toHaveAttribute('data-capture-requested', 'yes');
+  await guest.getByLabel('Как вас представить').pressSequentially(name);
+  await guest.getByRole('button', { name: 'Войти во встречу' }).click();
+  await expectConnected(guest);
+  await expectRemoteMedia(guest);
+}
+
+test('гость без разрешений дважды обновляет ВК, а после выхода историю получает новый гость', async ({
+  page: org,
+  browser,
+}) => {
+  await withLocalParticipants(org, browser, async (host, guest) => {
+    const invite = await startLocalMeeting(host, new URL(localInvite()).origin);
+    await joinWithoutDevices(guest, invite, 'Guest Test');
+    const chat = guest.getByRole('button', { name: /^Чат(,|$)/ });
+    const message = 'reload test';
+    await host.getByRole('button', { name: 'Чат', exact: true }).click();
+    await chat.click();
+    await guest.getByLabel('Сообщение').pressSequentially(message);
+    await guest.getByRole('button', { name: 'Отправить' }).click();
+    await expect(guest.getByRole('list').getByText(message, { exact: true })).toBeVisible();
+    await expect(host.getByRole('list').getByText(message, { exact: true })).toBeVisible({
+      timeout: 10000,
+    });
+
+    for (let i = 0; i < 2; i++) {
+      await guest.reload();
+      await expectConnected(guest);
+      await expectRemoteMedia(guest);
+      await chat.click();
+      await expect(guest.getByRole('list').getByText(message, { exact: true })).toBeVisible();
+      await expect(guest.locator('html')).not.toHaveAttribute('data-capture-requested', 'yes');
+    }
+    await guest.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect(guest.getByRole('heading', { name: 'Вы вышли из встречи' })).toBeVisible();
+    // Воспроизводим переход из Edge в Яндекс Браузер, если установлены оба.
+    // В остальных проектах новый участник получает отдельный чистый профиль.
+    const project = test.info().project;
+    const executablePath = project.name === 'edge' && process.env.E2E_YANDEX_PATH;
+    const secondBrowser = executablePath
+      ? await browser.browserType().launch({ ...project.use.launchOptions, executablePath })
+      : undefined;
+    const context = await (secondBrowser ?? browser).newContext();
+    try {
+      const fresh = await context.newPage();
+      await joinWithoutDevices(fresh, invite, 'New Guest');
+      await fresh.getByRole('button', { name: 'Чат', exact: true }).click();
+      await expect(fresh.getByRole('list').getByText(message, { exact: true })).toBeVisible({
+        timeout: 10000,
+      });
+    } finally {
+      await context.close();
+      await secondBrowser?.close();
+    }
+  });
 });
 
 test('при возврате по ссылке гость отказывается от анализа без смены участника', async ({
