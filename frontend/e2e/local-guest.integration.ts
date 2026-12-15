@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
 
-import { expectRemoteAudio, expectRemoteVideo, TRACK_PEER_CONNECTIONS } from './media-helpers';
+import { expectConnected, startLocalMeeting } from './local-meeting';
+import {
+  expectRemoteAudio,
+  expectRemoteVideo,
+  joinAndMeasureFirstFrame,
+  TRACK_PEER_CONNECTIONS,
+} from './media-helpers';
 
 // Действующая локальная встреча с одним тестовым организатором, без анализа эмоций.
 function localInvite() {
@@ -98,13 +103,17 @@ test('комната тёмная до загрузки React и при пров
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 247, 248)');
 });
 
-async function joinGuest(page: Page, invite = localInvite()) {
+async function fillGuestLobby(page: Page, invite: string) {
   await page.addInitScript(TRACK_PEER_CONNECTIONS);
   await page.goto(invite);
   const name = page.getByLabel('Как вас представить');
   await expect(page.getByRole('meter', { name: 'Уровень микрофона' })).toBeVisible();
   await name.pressSequentially('Media Test');
   await expect(name).toHaveValue('Media Test');
+}
+
+async function joinGuest(page: Page) {
+  await fillGuestLobby(page, localInvite());
   await page.getByRole('button', { name: 'Войти во встречу' }).click();
   await expect(page).toHaveURL(/\/room\//);
   await expect(page.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
@@ -150,26 +159,11 @@ test('организатор и гость сохраняют связь и ча
 
 async function checkOrganizerReload(org: Page, guest: Page) {
   const origin = new URL(localInvite()).origin;
-  await org.addInitScript(TRACK_PEER_CONNECTIONS);
-  await org.goto(origin + '/register');
-  await org.getByLabel('Имя', { exact: true }).pressSequentially('Host Test');
-  await org.getByLabel('Электронная почта').pressSequentially(randomUUID() + '@example.invalid');
-  await org.getByLabel('Пароль', { exact: true }).pressSequentially(randomUUID() + 'A2');
-  await org.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await org.getByRole('link', { name: /Запланировать/ }).click();
-  await org.getByLabel('Название', { exact: true }).pressSequentially('Reload');
-  await org.getByRole('checkbox', { name: /Анализировать эмоции/ }).uncheck();
-  await org.getByRole('button', { name: 'Создать и получить ссылку' }).click();
-  const invite = new URL((await org.locator('p.break-all').innerText()).trim());
-  expect(invite.origin).toBe(origin);
-  await org.getByRole('link', { name: 'Открыть карточку' }).click();
-  await org.getByRole('button', { name: 'Начать встречу' }).click();
-  const connected = () =>
-    expect(org.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected', {
-      timeout: 25_000,
-    });
-  await connected();
-  await joinGuest(guest, invite.href);
+  const invite = await startLocalMeeting(org, origin);
+  await fillGuestLobby(guest, invite.href);
+  await joinAndMeasureFirstFrame(guest);
+  await expect(guest).toHaveURL(/\/room\//);
+  await expectConnected(guest);
   await expectRemoteVideo(org, 'Media Test');
   await expectRemoteAudio(org, 'Media Test');
   await org.getByRole('button', { name: 'Чат', exact: true }).click();
@@ -180,7 +174,7 @@ async function checkOrganizerReload(org: Page, guest: Page) {
   const history = org.getByRole('list').getByText('before', { exact: true });
   await expect(history).toBeVisible();
   await org.reload();
-  await connected();
+  await expectConnected(org);
   await expectRemoteVideo(org, 'Media Test');
   await expectRemoteVideo(guest, 'Host Test');
   await expectRemoteAudio(org, 'Media Test');

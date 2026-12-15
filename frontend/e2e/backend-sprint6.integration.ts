@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import {
   expectRemoteAudio,
   expectRemoteVideo,
+  joinAndMeasureFirstFrame,
   TRACK_PEER_CONNECTIONS,
   measureRemoteVideo,
 } from './media-helpers';
@@ -70,7 +71,7 @@ test('backend S6: UI → ML → панель → отчёт и экспорт', 
     await guest.goto(`/j/${meeting.invite_code}`);
     await guest.getByLabel('Как вас представить').fill('Гость S6');
     await guest.getByRole('radio', { name: /Участвую без анализа/ }).check();
-    await guest.getByRole('button', { name: 'Войти во встречу' }).click();
+    await joinAndMeasureFirstFrame(guest);
     await expect(guest.getByTestId('lk-state')).toHaveAttribute('data-state', 'connected');
     await Promise.all([
       expectRemoteVideo(org, 'Гость S6'),

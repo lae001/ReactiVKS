@@ -70,6 +70,8 @@
 
 ### Тестирование ([testing/](testing/))
 
+[Отчёт о приёмке веб-клиента](testing/sprint7-acceptance.md) · [Проверки ВК, физической камеры и времени входа](testing/sprint8-frontend.md)
+
 [defect-log.md](testing/defect-log.md) – журнал дефектов: поля, серьезность, жизненный цикл · [defect-log.xlsx](testing/defect-log.xlsx) · [test-plan.md](testing/test-plan.md) – план тестирования: виды тестов, окружения, браузеры, критерии приемки
 
 ### Архитектурные решения ([adr/](adr/))
