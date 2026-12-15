@@ -214,6 +214,13 @@ test('при обновлении нет даже краткого экрана 
   await page.addInitScript(() => {
     function checkFrame() {
       const root = document.documentElement;
+      if (document.body && document.readyState !== 'loading') {
+        for (const layer of [root, document.body]) {
+          if (getComputedStyle(layer).backgroundColor !== 'rgb(18, 26, 32)') {
+            root.dataset.lightFrame = 'yes';
+          }
+        }
+      }
       const state = document.querySelector<HTMLElement>('[data-testid="lk-state"]')?.dataset.state;
       if (state === 'connected') return;
       if (document.querySelector('[data-testid="lk-gallery"]')) root.dataset.earlyGallery = 'yes';
@@ -248,6 +255,9 @@ test('при обновлении нет даже краткого экрана 
   });
   expect(await page.evaluate(() => sessionStorage.getItem('test.leftOnReload'))).toBeNull();
   const html = page.locator('html');
+  await expect(html).not.toHaveAttribute('data-light-frame', 'yes');
+  await expect(html).toHaveCSS('background-color', 'rgb(18, 26, 32)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 26, 32)');
   await expect(html).toHaveAttribute('data-title-offset', /^-?\d+$/);
   await expect(html).not.toHaveAttribute('data-title-moved', 'yes');
   await expect(html).not.toHaveAttribute('data-title-missing', 'yes');
@@ -355,7 +365,91 @@ test('при нуле отправленных аудиопакетов новы
   await restart.click();
   await expect.poll(requests).toBe(3);
   await expect(restart).toBeHidden();
+  await expect.poll(() => outboundAudioPackets(page)).toBeGreaterThan(0);
   await expectRemoteMedia(page);
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+});
+
+async function simulateMicPause(page: Page) {
+  // Firefox не доставляет синтетический mute объекту MediaStreamTrack.
+  // Передаём событие подписчикам через EventTarget. Отправителем управляет сам LiveKit.
+  await page.addInitScript(() => {
+    const open = MediaDevices.prototype.getUserMedia;
+    const probe = Object.assign(window, { micRequests: 0 });
+    MediaDevices.prototype.getUserMedia = async function (constraints) {
+      if (constraints?.audio) probe.micRequests++;
+      const stream = await open.call(this, constraints);
+      for (const mic of stream.getAudioTracks()) {
+        const events = new EventTarget();
+        const target: EventTarget = mic;
+        const listen = target.addEventListener.bind(target);
+        const remove = target.removeEventListener.bind(target);
+        target.addEventListener = (name, handler, options) => {
+          listen(name, handler, options);
+          if (name === 'mute' || name === 'unmute') events.addEventListener(name, handler, options);
+        };
+        target.removeEventListener = (name, handler, options) => {
+          remove(name, handler, options);
+          events.removeEventListener(name, handler, options);
+        };
+        document.addEventListener(
+          'pause-mic',
+          () => {
+            if (mic.readyState !== 'live') return;
+            Object.defineProperty(mic, 'muted', { configurable: true, value: true });
+            events.dispatchEvent(new Event('mute'));
+            document.addEventListener(
+              'restore-mic',
+              () => {
+                Reflect.deleteProperty(mic, 'muted');
+                events.dispatchEvent(new Event('unmute'));
+              },
+              { once: true },
+            );
+          },
+          { once: true },
+        );
+      }
+      return stream;
+    };
+  });
+}
+
+function outboundAudioPackets(page: Page): Promise<number | null> {
+  return page.evaluate(async () => {
+    const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] };
+    const sender = __pcs.flatMap((pc) => pc.getSenders()).find((s) => s.track?.kind === 'audio');
+    if (!sender) return null;
+    const stats = await sender.getStats();
+    let count = 0;
+    stats.forEach((s) => {
+      if (s.type === 'outbound-rtp' && s.kind === 'audio') count += s.packetsSent ?? 0;
+    });
+    return count;
+  });
+}
+
+test('браузер приостановил захват и вернул микрофон без повторного запроса', async ({ page }) => {
+  await simulateMicPause(page);
+  await joinGuest(page);
+  await expectRemoteMedia(page);
+  const requests = () =>
+    page.evaluate(() => (window as Window & { micRequests?: number }).micRequests);
+  const packets = () => outboundAudioPackets(page);
+  const before = await requests();
+  expect(before).toBeGreaterThan(0);
+  await expect.poll(packets, { timeout: 10000 }).toBeGreaterThan(0);
+  await page.evaluate(() => document.dispatchEvent(new Event('pause-mic')));
+  const blocked = page.getByText(/Браузер приостановил микрофон/);
+  await expect(blocked).toBeVisible({ timeout: 12000 });
+  await expect(page.getByText('Перезапустить микрофон')).toHaveCount(0);
+  await expect.poll(packets).toBeNull();
+  await page.evaluate(() => document.dispatchEvent(new Event('restore-mic')));
+  await expect(blocked).toHaveCount(0);
+  await expect.poll(packets).toBeGreaterThan(0);
+  const first = await packets();
+  await expect.poll(packets).toBeGreaterThan(first!);
+  expect(await requests()).toBe(before);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 });
 
