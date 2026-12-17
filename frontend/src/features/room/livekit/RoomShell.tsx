@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { meetingErrorMessage } from '@/features/meetings/errors';
+import { API_MODE } from '@/shared/api/meetings';
 import { paths } from '@/shared/config/routes';
 import { formatDuration } from '@/shared/lib/format';
 import type { RoomEntry } from '@/shared/lib/room-entry';
@@ -133,7 +134,7 @@ export function RoomShell({
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [chatError, setChatError] = useState(false);
   const isOrganizer = entry.role === 'organizer';
-  const realEmotions = import.meta.env.VITE_API_MODE === 'http';
+  const realEmotions = API_MODE === 'http';
   const emotions = useEmotions(meeting.id, realEmotions && isOrganizer && meeting.analysis_enabled);
 
   // Время встречи – от ее начала (а не от открытия страницы): переживает обновление

@@ -27,7 +27,7 @@ import { useLocalMedia } from '@/shared/hooks/use-local-media';
 import { formatDuration } from '@/shared/lib/format';
 import { readRoomEntry, type RoomEntry } from '@/shared/lib/room-entry';
 import { cn } from '@/shared/lib/utils';
-// Панель эмоций и чат остаются на тестовых данных: realtime-сервис и чат на LiveKit – позже
+// Эти данные нужны только демонстрационной комнате в режиме mock.
 import { MOCK_CHAT, MOCK_EMOTION_SNAPSHOT } from '@/shared/mocks/data';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';

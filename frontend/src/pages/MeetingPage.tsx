@@ -10,7 +10,7 @@ import { StartMeetingButton } from '@/features/meetings/StartMeetingButton';
 import { ReportExport } from '@/features/reports/ReportExport';
 import { RemoteReport } from '@/features/reports/RemoteReport';
 import { MeetingReport } from '@/features/reports/MeetingReport';
-import type { Meeting } from '@/shared/api/meetings';
+import { API_MODE, type Meeting } from '@/shared/api/meetings';
 import { ApiError } from '@/shared/api/problem';
 import { paths } from '@/shared/config/routes';
 import { formatDateTime, formatDuration, formatMeetingWhen } from '@/shared/lib/format';
@@ -89,9 +89,7 @@ function MeetingDetails({ meeting }: { meeting: Meeting }) {
   const open = meeting.status === 'active' || meeting.status === 'scheduled';
 
   const data =
-    import.meta.env.VITE_API_MODE !== 'http' && meeting.status === 'ended'
-      ? getMockReport(meeting.id)
-      : undefined;
+    API_MODE !== 'http' && meeting.status === 'ended' ? getMockReport(meeting.id) : undefined;
   const duration =
     meeting.started_at && meeting.ended_at
       ? (Date.parse(meeting.ended_at) - Date.parse(meeting.started_at)) / 1000
@@ -216,13 +214,11 @@ function MeetingDetails({ meeting }: { meeting: Meeting }) {
         )}
       </section>
 
+      {meeting.status === 'ended' && !meeting.analysis_enabled && API_MODE === 'http' && (
+        <ReportExport meetingId={meeting.id} ended reportReady={false} />
+      )}
       {meeting.status === 'ended' &&
-        !meeting.analysis_enabled &&
-        import.meta.env.VITE_API_MODE === 'http' && (
-          <ReportExport meetingId={meeting.id} ended reportReady={false} />
-        )}
-      {meeting.status === 'ended' &&
-        (import.meta.env.VITE_API_MODE === 'http' && meeting.analysis_enabled ? (
+        (API_MODE === 'http' && meeting.analysis_enabled ? (
           <RemoteReport key={meeting.id} meetingId={meeting.id} />
         ) : data ? (
           <section className="flex flex-col gap-4">
