@@ -6,6 +6,7 @@ import { ApiError } from '@/shared/api/problem';
 import {
   clearParticipantToken,
   getParticipantSession,
+  getParticipantToken,
   type ParticipantSession,
 } from '@/shared/lib/participant-session';
 
@@ -80,19 +81,30 @@ export function useJoinFlow({
     mutationFn: async (body: JoinBody) => {
       const previous = getParticipantSession(inviteCode);
       if (previous) {
-        try {
-          // При возврате по ссылке гость снова выбирает согласие. Обновляем его
-          // до выдачи нового токена LiveKit, даже если локальная запись устарела.
-          let consent = previous.consent;
-          if (body.consent) {
-            const decision = body.consent === 'granted' ? 'granted' : 'revoked';
+        let consent = previous.consent;
+        let consentError: ApiError | undefined;
+        if (body.consent) {
+          const decision = body.consent === 'granted' ? 'granted' : 'revoked';
+          try {
             const saved = await meetingsApi.setConsent(decision, {
               noticeVersion: body.notice_version,
             });
             if (saved.consent_state !== decision) throw new Error('Согласие не подтверждено');
             consent = saved.consent_state;
+          } catch (error) {
+            // Для удалённого гостя изменение согласия тоже может вернуть 401.
+            // Только rejoin отличает истёкший токен от запрета на повторный вход.
+            if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
+            consentError = error;
           }
+        }
+        if (getParticipantToken() !== previous.token)
+          throw new Error('Сессия участника изменилась');
+        try {
           const result = await meetingsApi.rejoin();
+          if (getParticipantToken() !== previous.token)
+            throw new Error('Сессия участника изменилась');
+          if (consentError) throw new Error('Согласие не подтверждено', { cause: consentError });
           return {
             result: { ...result, participant_token: previous.token },
             reused: { ...previous, consent },
@@ -100,6 +112,7 @@ export function useJoinFlow({
         } catch (error) {
           // Сетевой сбой или заполненная комната не повод создавать второго участника.
           if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
+          if (getParticipantToken() !== previous.token) throw error;
           clearParticipantToken();
         }
       }

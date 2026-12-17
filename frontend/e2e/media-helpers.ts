@@ -183,3 +183,13 @@ export async function selectedIcePairs(page: Page) {
     return pairs;
   });
 }
+
+/** Имитирует запрет обоих устройств, включая следующие загрузки вкладки. */
+export async function denyMediaCapture(guest: Page) {
+  await guest.addInitScript(() => {
+    MediaDevices.prototype.getUserMedia = async () => {
+      document.documentElement.dataset.captureRequested = 'yes';
+      throw new DOMException('Доступ запрещён', 'NotAllowedError');
+    };
+  });
+}

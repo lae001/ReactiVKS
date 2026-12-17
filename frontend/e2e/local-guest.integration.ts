@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 import { expectConnected, startLocalMeeting } from './local-meeting';
 import {
+  denyMediaCapture,
   expectRemoteAudio,
   expectRemoteVideo,
   joinAndMeasureFirstFrame,
@@ -134,12 +135,7 @@ test('организатор и гость сохраняют связь и ча
 
 async function joinWithoutDevices(guest: Page, invite: URL, name: string) {
   await guest.addInitScript(TRACK_PEER_CONNECTIONS);
-  await guest.addInitScript(() => {
-    MediaDevices.prototype.getUserMedia = async () => {
-      document.documentElement.dataset.captureRequested = 'yes';
-      throw new DOMException('Доступ запрещён', 'NotAllowedError');
-    };
-  });
+  await denyMediaCapture(guest);
   await guest.goto(invite.href);
   await expect(guest.getByRole('alert')).toContainText('не дал доступ к камере');
   await expect(guest.getByRole('alert')).toContainText('не дал доступ к микрофону');

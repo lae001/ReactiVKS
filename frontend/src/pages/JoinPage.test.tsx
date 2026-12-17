@@ -608,6 +608,53 @@ describe('лобби: повторный вход в той же вкладке 
     expect(join).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['participant_removed', 'unauthorized', 'success'])(
+    '401 при выборе анализа не заменяет проверку сессии через rejoin (%s)',
+    async (result) => {
+      const router = renderLobby('demoactive');
+      await enter(router);
+      const token = getParticipantToken();
+      const join = vi.spyOn(meetingsApi, 'joinMeeting');
+      const rejoin = vi.spyOn(meetingsApi, 'rejoin');
+      vi.spyOn(meetingsApi, 'setConsent').mockRejectedValueOnce(
+        new ApiError({ status: 401, code: 'unauthorized', message: 'x' }),
+      );
+      if (result !== 'success') {
+        rejoin.mockRejectedValueOnce(
+          new ApiError({
+            status: result === 'unauthorized' ? 401 : 409,
+            code: result,
+            message: 'x',
+          }),
+        );
+      }
+      await act(() => router.navigate('/j/demoactive'));
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('radio', { name: /Участвую без анализа/ }));
+      await user.click(screen.getByRole('button', { name: 'Войти во встречу' }));
+      if (result === 'unauthorized') {
+        await waitFor(() => expect(router.state.location.pathname).toBe('/room/m-active'));
+        expect(join).toHaveBeenCalledTimes(1);
+        expect(join).toHaveBeenCalledWith(
+          'demoactive',
+          expect.objectContaining({ consent: 'denied' }),
+        );
+      } else {
+        if (result === 'participant_removed') {
+          expect(
+            await screen.findByRole('heading', { name: 'Вас удалили из встречи' }),
+          ).toBeVisible();
+        } else {
+          expect(await screen.findByRole('alert')).toBeVisible();
+        }
+        expect(router.state.location.pathname).toBe('/j/demoactive');
+        expect(join).not.toHaveBeenCalled();
+        expect(getParticipantToken()).toBe(token);
+      }
+      expect(rejoin).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('при возврате по ссылке применяет отказ до повторного входа тем же участником', async () => {
     const router = renderLobby('demoactive');
     await enter(router);

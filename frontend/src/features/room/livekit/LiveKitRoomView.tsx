@@ -8,8 +8,10 @@ import { Link } from 'react-router';
 import { usePageScrollLock } from '@/shared/hooks/use-page-scroll-lock';
 import { paths } from '@/shared/config/routes';
 import { loadDevicePrefs } from '@/shared/lib/device-prefs';
+import { parseInviteCode } from '@/shared/lib/invite';
 import type { RoomEntry } from '@/shared/lib/room-entry';
 import { Button } from '@/shared/ui/button';
+import { CopyLinkButton } from '@/shared/ui/copy-link-button';
 
 import { RoomLoading } from '../RoomLoading';
 import { RoomMessage } from '../RoomMessage';
@@ -95,11 +97,13 @@ export function LiveKitRoomView({
     return () => window.clearTimeout(timer);
   }, [connection.token, end]);
 
-  // На локальном стенде ICE иногда зависает и при первом входе организатора.
+  // На localhost повторяем первый вход один раз, в том числе у гостя без устройств.
   const localServer = /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
   const retryOnTimeout =
     attemptKind === 'reload' ||
-    (attemptKind === 'first' && localServer && entry.role === 'organizer');
+    (attemptKind === 'first' &&
+      localServer &&
+      (entry.role === 'organizer' || (!devices.camera && !devices.mic)));
   const retrying =
     retryOnTimeout && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
   useEffect(() => {
@@ -123,6 +127,15 @@ export function LiveKitRoomView({
   if (end) {
     const { title, text, detail } = roomEndText(end, meeting.title);
     const exit = exitLink(entry);
+    // В другом браузере можно открыть только приглашение. Адрес комнаты требует сессии этой вкладки.
+    const code =
+      end.kind === 'connect_failed' &&
+      end.detail === 'WEBRTC_TIMEOUT' &&
+      entry.role === 'guest' &&
+      entry.inviteCode
+        ? parseInviteCode(entry.inviteCode)
+        : null;
+    const invitePath = code ? paths.join(code) : undefined;
     // главная кнопка уже ведет наружу (удален, завершена, вошли с другого устройства) – вторую не дублируем
     const primaryLeaves =
       end.kind === 'removed' || end.kind === 'duplicate' || end.kind === 'meeting_ended';
@@ -143,7 +156,11 @@ export function LiveKitRoomView({
     return (
       <RoomMessage
         title={title}
-        text={text}
+        text={
+          invitePath
+            ? 'Не удалось установить связь для звука и видео. Попробуйте подключиться снова или скопируйте приглашение и откройте его в другом браузере.'
+            : text
+        }
         detail={detail}
         action={
           end.kind === 'lost' || end.kind === 'connect_failed' || end.kind === 'left' ? (
@@ -158,7 +175,22 @@ export function LiveKitRoomView({
             exitButton
           )
         }
-        secondary={primaryLeaves ? undefined : exitButton}
+        secondary={
+          invitePath ? (
+            <>
+              <CopyLinkButton
+                url={new URL(invitePath, window.location.origin).href}
+                variant="room"
+                label="Копировать приглашение"
+              />
+              <Button asChild variant="room">
+                <Link to={invitePath}>К приглашению</Link>
+              </Button>
+            </>
+          ) : primaryLeaves ? undefined : (
+            exitButton
+          )
+        }
       />
     );
   }

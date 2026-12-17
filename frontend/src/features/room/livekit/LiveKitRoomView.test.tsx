@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ConnectionError, DisconnectReason } from 'livekit-client';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -37,7 +38,7 @@ const guest: RoomEntry = {
   consent: 'granted',
   cameraOn: true,
   micOn: true,
-  inviteCode: 'abc2345678',
+  inviteCode: 'abcd234567',
 };
 const organizer: RoomEntry = { ...guest, role: 'organizer', inviteCode: undefined };
 
@@ -155,6 +156,45 @@ describe('ожидание первого подключения', () => {
       expect(reconnect).toHaveBeenCalledTimes(count);
     },
   );
+
+  it('повторяет первый локальный вход гостя без устройств без запроса камеры и микрофона', () => {
+    const reconnect = vi.fn();
+    renderView(
+      { ...guest, cameraOn: false, micOn: false },
+      'first',
+      reconnect,
+      'ws://localhost:7880',
+    );
+    expect(handlers.audio).toBe(false);
+    expect(handlers.video).toBe(false);
+    expect(handlers.connectOptions?.peerConnectionTimeout).toBe(5000);
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('при повторном таймауте даёт гостю открыть приглашение и скопировать только его адрес', async () => {
+    const reconnect = vi.fn();
+    renderView(
+      { ...guest, cameraOn: false, micOn: false },
+      'retry',
+      reconnect,
+      'ws://localhost:7880',
+    );
+    act(() => handlers.onError?.(ConnectionError.internal('could not establish pc connection')));
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'К приглашению' })).toHaveAttribute(
+      'href',
+      '/j/abcd234567',
+    );
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Копировать приглашение' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      window.location.origin + '/j/abcd234567',
+    );
+  });
 
   it('до первого подключения видны заголовок и отмена, после подключения они исчезают', () => {
     renderView(guest);
