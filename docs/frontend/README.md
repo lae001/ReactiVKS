@@ -70,11 +70,11 @@ flowchart TB
 Код: `src/shared/api/meetings/`. Страницы и хуки TanStack Query (`features/meetings/queries.ts`) работают только
 с интерфейсом `MeetingsApi` (создание, список с курсором, карточка, правка, удаление, вход и завершение,
 участники и модерация, лобби, согласие, rejoin, настройки по умолчанию – [контракт](../api/rest-api.md), раздел 3).
-Реализаций две, выбор – переменная `VITE_API_MODE`:
+Рабочая сборка всегда обращается к API (`http`). При разработке режим задаёт `VITE_API_MODE`.
 
 | Значение | Реализация |
 |---|---|
-| `mock` (по умолчанию) | данные в памяти вкладки, те же проверки и коды ошибок (`meeting_not_started`, `meeting_ended`, `meeting_cancelled`, `meeting_full`, `consent_required`, `notice_outdated`, `analysis_disabled`, `participant_removed`, `meeting_not_editable`, `idempotency_key_reused`) |
+| `mock` (по умолчанию в разработке) | данные в памяти вкладки, те же проверки и коды ошибок (`meeting_not_started`, `meeting_ended`, `meeting_cancelled`, `meeting_full`, `consent_required`, `notice_outdated`, `analysis_disabled`, `participant_removed`, `meeting_not_editable`, `idempotency_key_reused`) |
 | `http` | `fetch`-клиент (`apiFetch`): Bearer организатора, `Authorization: Participant <токен>` для гостя, `Idempotency-Key` при создании встречи. Отвечает настоящий meeting-service (`make run-meeting`, порт 8002); для слабой машины остается облегченный `frontend/dev-api` (`pnpm dev:api`, без проверки JWT; [README](../../frontend/dev-api/README.md)) |
 
 Типы написаны вручную и заменяются на `gen:api`, когда будет решено перейти на OpenAPI meeting-service.
@@ -119,7 +119,7 @@ flowchart TB
 
 ### Что подключено к бэкенду и что на моках
 
-Режим выбирает `VITE_API_MODE` (`http` – настоящие сервисы, `mock` – данные в памяти). Для смены пароля и
+В разработке режим выбирает `VITE_API_MODE` (`http` – настоящие сервисы, `mock` – данные в памяти). Для смены пароля и
 администрирования режим читается при вызове, поэтому его можно подменить в тесте.
 
 | Что | `http` | `mock` |
@@ -151,6 +151,8 @@ flowchart TB
   REST-список участников нужен только организатору для модерации.
 - Чат – `useLiveChat` (текстовые потоки LiveKit, тема `lk.chat`). Идентификатор автора берётся
   из потока, даже если его имя ещё не появилось в списке участников.
+  Текст длиннее 2 000 символов остаётся в поле до исправления. При открытии панель показывает
+  конец переписки. Во время чтения более ранних реплик входящее сообщение не сбрасывает прокрутку.
 - История чата: сообщения хранятся в `sessionStorage` вкладки (до 200, переживают обновление страницы) и
   синхронизируются между участниками через LiveKit (тема `vks.chat.sync`: запрос при входе, ответ одного участника с
   наименьшей `identity`, до 50 сообщений частями до ~12 КБ), на сервере не хранятся; подробности и ограничения –
