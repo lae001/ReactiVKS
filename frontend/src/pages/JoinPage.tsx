@@ -18,7 +18,7 @@ import { ApiError, fieldOf } from '@/shared/api/problem';
 import { paths } from '@/shared/config/routes';
 import { useLocalMedia } from '@/shared/hooks/use-local-media';
 import { formatDateTime } from '@/shared/lib/format';
-import { setParticipantSession } from '@/shared/lib/participant-session';
+import { getParticipantSession, setParticipantSession } from '@/shared/lib/participant-session';
 import type { RoomEntry } from '@/shared/lib/room-entry';
 import { checkWebRtcSupport, describeWebRtcProblem } from '@/shared/lib/webrtc-support';
 import { Wordmark } from '@/shared/ui/brand';
@@ -30,8 +30,10 @@ import { Label } from '@/shared/ui/label';
 function LobbyShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col gap-8 px-4 py-6 md:px-10 md:py-8">
-      <Wordmark />
-      <LobbyBackLink />
+      <header className="flex flex-col gap-8">
+        <Wordmark />
+        <LobbyBackLink />
+      </header>
       {children}
     </div>
   );
@@ -142,14 +144,15 @@ export function JoinPage() {
       </LobbyShell>
     );
   }
-  return <Lobby inviteCode={inviteCode} info={info} />;
+  return <Lobby key={inviteCode} inviteCode={inviteCode} info={info} />;
 }
 
 function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
   const navigate = useNavigate();
   const media = useLocalMedia();
 
-  const [displayName, setDisplayName] = useState('');
+  const previous = getParticipantSession(inviteCode);
+  const [displayName, setDisplayName] = useState(previous?.displayName ?? '');
   const [consent, setConsent] = useState<ConsentChoice | null>(null);
   const [errors, setErrors] = useState<JoinFormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -160,13 +163,14 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
     onJoined: (result, reused) => {
       const entry: RoomEntry = {
         role: 'guest',
-        // вернулись прежним участником: его имя и согласие остаются теми, что записаны на сервере
+        // вернулись прежним участником: имя прежнее, согласие подтверждено сервером
         displayName: reused?.displayName ?? displayName.trim(),
         consent: reused?.consent ?? (info.consent_notice ? (consent ?? 'denied') : 'not_required'),
         // Если лобби уже получило отказ, включить устройство можно вручную в комнате.
         cameraOn: media.cameraOn && media.cameraStatus !== 'unavailable',
         micOn: media.micOn && media.micStatus !== 'unavailable',
         inviteCode,
+        noticeVersion: info.consent_notice?.version,
         participantId: result.participant_id,
         meeting: result.meeting,
       };
@@ -193,8 +197,11 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
     },
   });
 
+  const locked = flow.pending || flow.phase === 'waiting';
+
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (locked) return;
     const found = validateJoinForm({
       displayName,
       consent,
@@ -238,10 +245,17 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
               placeholder="Имя и фамилия"
               maxLength={64}
               value={displayName}
+              readOnly={!!previous}
+              disabled={locked}
               onChange={(e) => setDisplayName(e.target.value)}
               aria-invalid={errors.displayName ? true : undefined}
               aria-describedby={errors.displayName ? 'display-name-error' : undefined}
             />
+            {previous && (
+              <p className="text-sm text-muted-foreground">
+                Вы возвращаетесь в эту встречу под прежним именем.
+              </p>
+            )}
             {errors.displayName && (
               <p id="display-name-error" className="text-sm text-destructive">
                 {errors.displayName}
@@ -251,6 +265,7 @@ function Lobby({ inviteCode, info }: { inviteCode: string; info: JoinInfo }) {
 
           {info.consent_notice && (
             <ConsentFieldset
+              disabled={locked}
               notice={info.consent_notice}
               value={consent}
               onChange={(v) => {

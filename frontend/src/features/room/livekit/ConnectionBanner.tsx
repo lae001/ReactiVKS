@@ -2,7 +2,7 @@ import { useConnectionState } from '@livekit/components-react';
 
 import { connectionNotice } from './notice';
 
-/** Полоса над галереей: подключение и переподключение. Обрыв без восстановления – отдельный экран. */
+/** Полоса над галереей: восстановление связи во время встречи. Обрыв без восстановления – отдельный экран. */
 export function ConnectionBanner() {
   const state = useConnectionState();
   const text = connectionNotice(state);

@@ -87,13 +87,29 @@ describe('история чата', () => {
     expect(loadChat('m-1').map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
   });
 
+  it('сброс потока LiveKit при перезагрузке не затирает сообщения, пришедшие во время звонка', () => {
+    saveChat('m-1', [stored(1)]);
+    const { hook } = setup({ live: [liveMsg(2)] });
+    hook.rerender({ connected: false, live: [] });
+    hook.unmount();
+    expect(setup().hook.result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+  });
+
+  it('после выхода отключение LiveKit не записывает старую историю заново', () => {
+    saveChat('m-1', [stored(1)]);
+    const { hook } = setup({ live: [liveMsg(2)] });
+    sessionStorage.clear();
+    hook.rerender({ connected: false, live: [] });
+    expect(loadChat('m-1')).toEqual([]);
+  });
+
   it('одно и то же сообщение из хранилища и из живого потока не дублируется', () => {
     saveChat('m-1', [stored(1)]);
     const { hook } = setup({ live: [liveMsg(1)] });
     expect(hook.result.current.messages).toHaveLength(1);
   });
 
-  it('при входе отправляется запрос истории (reliable, vks.chat.sync), один раз', () => {
+  it('при входе отправляется запрос истории (reliable, vks.chat.sync) без повтора при рендере', () => {
     const { publish, hook } = setup({ connected: false });
     expect(syncCalls(publish)).toHaveLength(0);
     hook.rerender({ connected: true });
@@ -102,6 +118,27 @@ describe('история чата', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]![1]).toEqual({ reliable: true, topic: CHAT_SYNC_TOPIC });
     expect(new TextDecoder().decode(calls[0]![0])).toBe('{"v":1,"type":"history_request"}');
+  });
+
+  it('если при входе запрос потерян, повторяет его один раз после лимита', () => {
+    const { publish } = setup();
+    act(() => void vi.advanceTimersByTime(REQUEST_INTERVAL_MS - 1));
+    expect(syncCalls(publish)).toHaveLength(1);
+    act(() => void vi.advanceTimersByTime(MAX_REPLY_DELAY_MS + 1));
+    expect(syncCalls(publish)).toHaveLength(2);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(syncCalls(publish)).toHaveLength(2);
+  });
+
+  it('не повторяет запрос после ответа, ухода собеседника и закрытия комнаты', () => {
+    const answered = setup();
+    const alone = setup();
+    const closed = setup();
+    act(() => answered.hook.result.current.receive(history('p_b', [stored(1)])[0]!));
+    alone.hook.rerender({ humans: ['p_self'] });
+    closed.hook.unmount();
+    act(() => void vi.advanceTimersByTime(60_000));
+    for (const { publish } of [answered, alone, closed]) expect(syncCalls(publish)).toHaveLength(1);
   });
 
   it('новый участник получает ответ, дедуплицированный и по времени; история не считается живым потоком', () => {

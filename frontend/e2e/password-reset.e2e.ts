@@ -20,6 +20,8 @@ test('настоящее письмо: смена пароля, повтор т�
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Забыли пароль?' }).click();
+  // На предыдущей странице есть одноимённое поле, ждём загрузки новой формы.
+  await expect(page.getByRole('heading', { name: 'Восстановление пароля' })).toBeVisible();
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByRole('button', { name: 'Отправить ссылку' }).click();
   await expect(page.getByRole('status')).toContainText('Если аккаунт');

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/shared/ui/button';
 
@@ -20,6 +20,7 @@ export function ConfirmInline({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const textId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
   // Фокус – на безопасное действие: случайный Enter не уничтожит встречу
   useEffect(() => cancelRef.current?.focus(), []);
@@ -28,14 +29,14 @@ export function ConfirmInline({
     <div
       role="alertdialog"
       aria-label={confirmLabel}
-      aria-describedby="confirm-inline-text"
+      aria-describedby={textId}
       className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4"
       onKeyDown={(e) => e.key === 'Escape' && onCancel()}
     >
-      <p id="confirm-inline-text" className="text-sm">
+      <p id={textId} className="text-sm wrap-anywhere">
         {text}
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button variant="destructive" size="sm" disabled={pending} onClick={onConfirm}>
           {confirmLabel}
         </Button>

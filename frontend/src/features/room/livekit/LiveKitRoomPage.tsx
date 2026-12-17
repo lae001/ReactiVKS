@@ -11,6 +11,7 @@ import { checkWebRtcSupport, describeWebRtcProblem } from '@/shared/lib/webrtc-s
 import { Button } from '@/shared/ui/button';
 
 import { CancelLink } from '../CancelLink';
+import { RoomLoading } from '../RoomLoading';
 import { RoomMessage } from '../RoomMessage';
 
 import { exitLink } from './exit-link';
@@ -103,22 +104,14 @@ export function LiveKitRoomPage({ meeting, entry }: { meeting: LiveKitMeeting; e
       />
     );
   }
-  if (!query.data) {
-    return (
-      <RoomMessage
-        title="Входим во встречу…"
-        text="Подключаемся к видеосерверу."
-        action={<CancelLink role={entry.role} />}
-      />
-    );
-  }
+  if (!query.data) return <RoomLoading role={entry.role} />;
   return (
     <LiveKitRoomView
       key={attempt}
       meeting={meeting}
       entry={entry}
       connection={query.data}
-      retryAfterReload={reloaded && attempt === 0}
+      attemptKind={attempt > 0 ? 'retry' : reloaded ? 'reload' : 'first'}
       onReconnect={() => setAttempt((n) => n + 1)}
     />
   );

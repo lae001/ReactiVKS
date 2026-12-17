@@ -19,8 +19,10 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tracking-tight">{value}</dd>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <dd className="flex flex-col gap-1">
+        <span className="text-2xl font-semibold tracking-tight">{value}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </dd>
     </div>
   );
 }

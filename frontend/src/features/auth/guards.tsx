@@ -1,5 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
 
+import { RoomLoading } from '@/features/room/RoomLoading';
 import type { UserRole } from '@/shared/api/types';
 import { paths } from '@/shared/config/routes';
 import { getParticipantToken } from '@/shared/lib/participant-session';
@@ -15,22 +16,10 @@ function SessionCheck() {
   );
 }
 
-/** Единый фон на время загрузки модуля комнаты и проверки сессии. */
-export function RoomLoading() {
-  return (
-    <div
-      className="grid min-h-dvh place-items-center bg-room text-sm text-room-muted"
-      role="status"
-    >
-      Входим во встречу…
-    </div>
-  );
-}
-
 function SessionUnavailable() {
   const { retry } = useAuth();
   return (
-    <div className="grid min-h-dvh place-items-center px-6">
+    <div className="grid min-h-dvh place-items-center bg-background px-6">
       <div className="flex max-w-sm flex-col items-start gap-4" role="alert">
         <h1 className="text-xl font-semibold">Нет связи с сервером</h1>
         <p className="text-sm text-muted-foreground">

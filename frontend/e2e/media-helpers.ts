@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /** Запоминает все RTCPeerConnection страницы, чтобы читать getStats(): объекта Room из теста не достать. */
 export const TRACK_PEER_CONNECTIONS = (relayOnly = false) => {
@@ -16,6 +16,53 @@ export const TRACK_PEER_CONNECTIONS = (relayOnly = false) => {
     }
   };
 };
+
+/** НФТ входа по приглашению. От клика до первого кадра собеседника, без времени запуска Playwright. */
+export async function joinAndMeasureFirstFrame(page: Page) {
+  const button = page.getByRole('button', { name: 'Войти во встречу' });
+  await button.evaluate((element) => {
+    element.addEventListener(
+      'click',
+      () => {
+        const start = performance.now();
+        const seen = new WeakSet<HTMLVideoElement>();
+        function watch() {
+          if (performance.now() - start > 25000) return;
+          const video = document.querySelector<HTMLVideoElement>(
+            '[data-lk-local-participant="false"] video',
+          );
+          if (video && !seen.has(video)) {
+            seen.add(video);
+            video.requestVideoFrameCallback(function frame(now) {
+              if (!video.isConnected || now - start > 25000) return;
+              if (!video.videoWidth || !video.getClientRects().length) {
+                video.requestVideoFrameCallback(frame);
+                return;
+              }
+              cancelAnimationFrame(pending);
+              performance.measure('guest-first-frame', { start, end: now });
+            });
+          }
+          pending = requestAnimationFrame(watch);
+        }
+        let pending = requestAnimationFrame(watch);
+      },
+      { once: true, capture: true },
+    );
+  });
+  await button.click();
+  const elapsed = await page.waitForFunction(
+    () => performance.getEntriesByName('guest-first-frame')[0]?.duration,
+    undefined,
+    { timeout: 25000 },
+  );
+  const firstFrameMs = await elapsed.jsonValue();
+  await test.info().attach('guest-first-frame.json', {
+    body: JSON.stringify({ firstFrameMs }),
+    contentType: 'application/json',
+  });
+  expect.soft(firstFrameMs, 'Вход гостя до первого удалённого кадра, мс').toBeLessThanOrEqual(5000);
+}
 
 /** Чужая плитка с реально идущим видео (есть кадры, а не только элемент `<video>`). */
 export async function expectRemoteVideo(page: Page, remoteName: string) {
@@ -134,5 +181,15 @@ export async function selectedIcePairs(page: Page) {
       });
     }
     return pairs;
+  });
+}
+
+/** Имитирует запрет обоих устройств, включая следующие загрузки вкладки. */
+export async function denyMediaCapture(guest: Page) {
+  await guest.addInitScript(() => {
+    MediaDevices.prototype.getUserMedia = async () => {
+      document.documentElement.dataset.captureRequested = 'yes';
+      throw new DOMException('Доступ запрещён', 'NotAllowedError');
+    };
   });
 }

@@ -150,3 +150,57 @@ test('после выхода из комнаты прокрутка стран�
   ]);
   expect(overflow).toEqual(['visible', 'visible']);
 });
+
+test('подтверждение завершения ВК удерживает фокус и возвращает его после Escape', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/room/m-active');
+  const end = page.getByRole('button', { name: 'Завершить встречу', exact: true });
+  await end.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('alertdialog');
+  const cancel = dialog.getByRole('button', { name: 'Отмена' });
+  const confirm = dialog.getByRole('button', { name: 'Завершить встречу' });
+  await expect(cancel).toBeFocused();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Shift+Tab');
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(end).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/room\/m-active$/);
+});
+
+test('длинная переписка на телефоне прокручивается отдельно от поля ввода', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/room/m-active');
+  await page.getByRole('button', { name: 'Чат' }).click();
+  const input = page.getByLabel('Сообщение', { exact: true });
+  const list = page.getByRole('list', { name: 'Сообщения встречи' });
+  await input.fill('я'.repeat(2001));
+  await input.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('2000');
+  await expect(input).toHaveValue('я'.repeat(2001));
+  await input.fill('я'.repeat(2000));
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(list.getByText('я'.repeat(2000))).toHaveCount(1);
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await list.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
+    await list.evaluate((el) => el.clientWidth),
+  );
+  await list.focus();
+  await page.keyboard.press('Home');
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expectFitsWindow(page, 'длинное сообщение');
+});

@@ -64,6 +64,17 @@ describe('превью и выбор устройств в лобби', () => {
     expect(screen.getByText('Камера недоступна')).toBeInTheDocument();
   });
 
+  it('после отказа в доступе камера и микрофон отображаются выключенными', async () => {
+    installFakeMediaDevices({ fail: { video: 'NotAllowedError', audio: 'NotAllowedError' } });
+    render(<Preview />);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('Браузер не дал доступ к микрофону'));
+    expect(alert).toHaveTextContent('Браузер не дал доступ к камере');
+    for (const name of ['Включить камеру', 'Включить микрофон']) {
+      expect(screen.getByRole('button', { name, pressed: false })).toBeDisabled();
+    }
+  });
+
   it('устройств нет – сообщение об отсутствии и пустые списки', async () => {
     installFakeMediaDevices({ devices: [] });
     render(<Preview />);

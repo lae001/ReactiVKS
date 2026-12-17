@@ -16,7 +16,14 @@ export default defineConfig({
     ...installedBrowserProjects(),
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'chrome', use: { browserName: 'chromium', channel: 'chrome' } },
-    { name: 'firefox', use: { browserName: 'firefox' } },
+    {
+      name: 'firefox',
+      use: {
+        browserName: 'firefox',
+        channel: process.env.E2E_FIREFOX_PATH ? 'moz-firefox' : undefined,
+        launchOptions: { executablePath: process.env.E2E_FIREFOX_PATH },
+      },
+    },
     { name: 'webkit', use: { browserName: 'webkit' } },
   ],
   webServer: {

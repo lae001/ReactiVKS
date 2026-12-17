@@ -9,7 +9,7 @@ import { EmotionIndicator } from '@/features/emotions/EmotionIndicator';
 import { EmotionPanel } from '@/features/emotions/EmotionPanel';
 import { type ChatMessage, ChatPanel } from '@/features/room/ChatPanel';
 import { ConfirmDialog } from '@/features/room/ConfirmDialog';
-import { CancelLink } from '@/features/room/CancelLink';
+import { RoomLoading } from '@/features/room/RoomLoading';
 import { exitLink } from '@/features/room/livekit/exit-link';
 import { RoomMessage } from '@/features/room/RoomMessage';
 import { ControlBar } from '@/features/room/ControlBar';
@@ -27,7 +27,7 @@ import { useLocalMedia } from '@/shared/hooks/use-local-media';
 import { formatDuration } from '@/shared/lib/format';
 import { readRoomEntry, type RoomEntry } from '@/shared/lib/room-entry';
 import { cn } from '@/shared/lib/utils';
-// Панель эмоций и чат остаются на тестовых данных: realtime-сервис и чат на LiveKit – позже
+// Эти данные нужны только демонстрационной комнате в режиме mock.
 import { MOCK_CHAT, MOCK_EMOTION_SNAPSHOT } from '@/shared/mocks/data';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -107,22 +107,10 @@ export default function RoomPage() {
         />
       );
     }
-    return (
-      <RoomMessage
-        title="Входим во встречу…"
-        text="Подготавливаем комнату."
-        action={<CancelLink role={fromLobby?.role ?? 'organizer'} />}
-      />
-    );
+    return <RoomLoading role={fromLobby?.role ?? 'organizer'} />;
   }
   if (API_MODE === 'mock' && participantsQuery.isPending) {
-    return (
-      <RoomMessage
-        title="Входим во встречу…"
-        text="Подготавливаем комнату."
-        action={<CancelLink role={fromLobby?.role ?? 'organizer'} />}
-      />
-    );
+    return <RoomLoading role={fromLobby?.role ?? 'organizer'} />;
   }
 
   // Без state из лобби считаем, что вошел организатор (с главной или из карточки встречи).

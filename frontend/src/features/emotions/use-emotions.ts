@@ -26,7 +26,11 @@ export function useEmotions(meetingId: string, enabled: boolean) {
     let lastTs: string | undefined;
     const abort = new AbortController();
     let data = emptyEmotions();
+    let lastDraw = -Infinity;
+    let drawTimer: ReturnType<typeof setTimeout> | undefined;
     const show = (status: string, visibleData = data) => {
+      clearTimeout(drawTimer);
+      drawTimer = undefined;
       if (!disposed) setView({ meetingId, data: visibleData, status });
     };
     const send = (body: unknown) => {
@@ -107,7 +111,19 @@ export function useEmotions(meetingId: string, enabled: boolean) {
         }
         lastTs = data.lastTs ?? lastTs;
         receivedAt = Date.now();
-        show('Подключено');
+        // Сохраняем все отсчёты, перерисовываем график не чаще раза в 250 мс.
+        // Смену статуса, в том числе отзыв согласия, показываем сразу.
+        if (m.type === 'emotion.update') {
+          const draw = () => {
+            lastDraw = Date.now();
+            show('Подключено');
+          };
+          const delay = lastDraw + 250 - receivedAt;
+          if (delay <= 0) draw();
+          else drawTimer ??= setTimeout(draw, delay);
+        } else {
+          show('Подключено');
+        }
       };
       socket.onclose = async (event) => {
         clearTimeout(watchdog);
@@ -162,6 +178,7 @@ export function useEmotions(meetingId: string, enabled: boolean) {
     connect();
     return () => {
       disposed = true;
+      clearTimeout(drawTimer);
       abort.abort();
       unsubscribe();
       clearTimeout(timer);

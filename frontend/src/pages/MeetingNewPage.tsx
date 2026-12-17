@@ -143,7 +143,7 @@ function NewMeeting({ defaults }: { defaults: Settings }) {
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Что и когда</CardTitle>
+            <CardTitle as="h2">Что и когда</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Field
@@ -170,7 +170,7 @@ function NewMeeting({ defaults }: { defaults: Settings }) {
 
         <Card>
           <CardHeader>
-            <CardTitle>Анализ эмоций</CardTitle>
+            <CardTitle as="h2">Анализ эмоций</CardTitle>
             <CardDescription>
               Работает только с согласия каждого участника. Видео не записывается, сохраняются лишь
               итоги распознавания для отчета.

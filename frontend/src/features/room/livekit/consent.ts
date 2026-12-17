@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { guestErrorMessage, meetingErrorMessage } from '@/features/meetings/errors';
-import { type ConsentChange, meetingsApi } from '@/shared/api/meetings';
+import { type ConsentChange, type JoinInfo, meetingsApi } from '@/shared/api/meetings';
 import { ApiError } from '@/shared/api/problem';
 import type { ConsentState } from '@/shared/api/types';
 import type { RoomEntry } from '@/shared/lib/room-entry';
@@ -31,15 +31,20 @@ export function useConsentToggle({
   // анализ во встрече выключили (analysis_disabled): переключатель больше не нужен
   const [disabled, setDisabled] = useState(false);
   // новое уведомление (notice_outdated): текст ждет, пока пользователь его прочитает
-  const [notice, setNotice] = useState<string | null>(null);
-  const [noticeSeen, setNoticeSeen] = useState(false);
+  const [updatedNotice, setUpdatedNotice] = useState<JoinInfo['consent_notice']>(null);
+  const [showNotice, setShowNotice] = useState(false);
+  const [noticeVersion, setNoticeVersion] = useState(entry.noticeVersion);
 
   const mutation = useMutation({
-    mutationFn: (decision: ConsentChange) =>
-      meetingsApi.setConsent(
+    mutationFn: (decision: ConsentChange) => {
+      const version =
+        decision === 'granted' ? (updatedNotice?.version ?? noticeVersion) : undefined;
+      const owner = entry.role === 'organizer' ? { meetingId: meeting.id } : undefined;
+      return meetingsApi.setConsent(
         decision,
-        entry.role === 'organizer' ? { meetingId: meeting.id } : undefined,
-      ),
+        version ? { ...owner, noticeVersion: version } : owner,
+      );
+    },
   });
 
   const consent = shown ?? current;
@@ -49,7 +54,9 @@ export function useConsentToggle({
     try {
       const result = await mutation.mutateAsync(decision);
       setShown(result.consent_state);
-      setNotice(null);
+      if (updatedNotice) setNoticeVersion(updatedNotice.version);
+      setUpdatedNotice(null);
+      setShowNotice(false);
       setAnnouncement(
         decision === 'granted'
           ? 'Согласие на анализ ваших эмоций выдано.'
@@ -78,7 +85,7 @@ export function useConsentToggle({
   /** Подгружает актуальное уведомление и просит прочитать его перед включением анализа. */
   async function showNewNotice() {
     const code = entry.inviteCode ?? meeting.invite_code;
-    if (noticeSeen || !code) {
+    if (updatedNotice || !code) {
       setError(
         'Уведомление об анализе эмоций обновилось. Перезагрузите страницу, прочитайте его и повторите.',
       );
@@ -87,8 +94,8 @@ export function useConsentToggle({
     try {
       const info = await meetingsApi.getJoinInfo(code);
       if (info.consent_notice) {
-        setNoticeSeen(true);
-        setNotice(info.consent_notice.text_md);
+        setUpdatedNotice(info.consent_notice);
+        setShowNotice(true);
       } else {
         setDisabled(true);
         setError('В этой встрече анализ эмоций выключен, согласие менять не нужно.');
@@ -103,13 +110,16 @@ export function useConsentToggle({
     disabled,
     error,
     announcement,
-    notice,
+    notice: showNotice ? updatedNotice?.text_md : null,
     pending: mutation.isPending,
     dismissError: () => setError(null),
     /** Переключить: включить анализ или отозвать согласие */
-    toggle: () => request(consent === 'granted' ? 'revoked' : 'granted'),
+    toggle: () => {
+      if (updatedNotice) return setShowNotice(true);
+      return request(consent === 'granted' ? 'revoked' : 'granted');
+    },
     /** Пользователь прочитал новое уведомление и разрешает анализ */
     acceptNotice: () => request('granted'),
-    dismissNotice: () => setNotice(null),
+    dismissNotice: () => setShowNotice(false),
   };
 }

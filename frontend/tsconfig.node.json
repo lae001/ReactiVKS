@@ -20,6 +20,7 @@
     "vite.config.ts",
     "eslint.config.js",
     "playwright.config.ts",
+    "playwright.build.config.ts",
     "playwright.mockups.config.ts",
     "playwright.livekit.config.ts",
     "playwright.lobby.config.ts",

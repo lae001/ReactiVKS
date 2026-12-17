@@ -9,7 +9,7 @@ export function NotFoundPage() {
   const navigate = useNavigate();
   const canGoBack = useCanGoBack();
   return (
-    <div className="flex min-h-dvh flex-col items-start justify-center gap-6 px-6 md:px-16">
+    <main className="flex min-h-dvh flex-col items-start justify-center gap-6 px-6 md:px-16">
       <Wordmark />
       <h1 className="text-2xl font-semibold tracking-tight">Такой страницы нет</h1>
       <p className="max-w-md text-muted-foreground">
@@ -27,6 +27,6 @@ export function NotFoundPage() {
           </Button>
         )}
       </div>
-    </div>
+    </main>
   );
 }

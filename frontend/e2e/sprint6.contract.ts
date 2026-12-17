@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { contractBody } from './contract-body';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 // Все ответы API в этом файле — контрактные фикстуры, включая авторизацию.
@@ -49,6 +50,7 @@ function fixturePdf() {
 const pdf = fixturePdf();
 
 async function fixture(page: Page, role = 'organizer') {
+  const readBody = await contractBody(page);
   const user = {
     id: 'contract-owner',
     email: 'fixture@example.invalid',
@@ -75,13 +77,13 @@ async function fixture(page: Page, role = 'organizer') {
     if (path === '/api/v1/settings') {
       if (request.method() === 'PUT') {
         if (state.invalidSettings) return json({ status: 422, code: 'validation_error' }, 422);
-        settings = request.postDataJSON();
+        settings = await readBody(request);
       }
       return json(settings);
     }
     if (path === '/api/v1/meetings') {
       if (request.method() === 'POST') {
-        state.created = request.postDataJSON();
+        state.created = await readBody(request);
         return json(
           { ...meeting, ...state.created, id: 'contract-created', status: 'scheduled' },
           201,
@@ -148,7 +150,7 @@ async function fixture(page: Page, role = 'organizer') {
       state.adminRequests++;
       if (role !== 'admin') return json({ status: 403, code: 'forbidden' }, 403);
       if (path.endsWith('/users/contract-user')) {
-        state.status = request.postDataJSON().status;
+        state.status = (await readBody(request)).status;
         return json({
           id: 'contract-user',
           display_name: 'Участник',
@@ -181,6 +183,25 @@ async function fixture(page: Page, role = 'organizer') {
   return state;
 }
 
+// Установленный Firefox через BiDi не всегда отправляет input при fill.
+// В этом профиле воспроизводим ввод через нативный setter, без изменения состояния React.
+async function enterValue(field: Locator, value: string) {
+  if (
+    process.env.E2E_FIREFOX_PATH &&
+    field.page().context().browser()?.browserType().name() === 'firefox'
+  ) {
+    await field.evaluate((input, next) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  } else {
+    await field.fill(value);
+  }
+  await expect(field).toHaveValue(value);
+}
+
 test('UC-5: история, фильтры, отчёт, скачанные CSV и PDF', async ({ page, browser }, info) => {
   const state = await fixture(page);
   await info.attach('browser', {
@@ -188,9 +209,9 @@ test('UC-5: история, фильтры, отчёт, скачанные CSV �
     contentType: 'text/plain',
   });
   await page.goto('/meetings');
-  await page.getByRole('searchbox', { name: 'Поиск по названию' }).fill('Проверка');
-  await page.getByLabel('С даты (UTC)').fill('2026-11-12');
-  await page.getByLabel('По дату (UTC)').fill('2026-11-12');
+  await enterValue(page.getByRole('searchbox', { name: 'Поиск по названию' }), 'Проверка');
+  await enterValue(page.getByLabel('С даты (UTC)'), '2026-11-12');
+  await enterValue(page.getByLabel('По дату (UTC)'), '2026-11-12');
   await page.getByLabel('Статус — Прошедшие').selectOption('ended');
   await expect
     .poll(() =>
@@ -239,7 +260,7 @@ test('настройки переживают reload, используются �
 }) => {
   const state = await fixture(page);
   await page.goto('/settings');
-  await page.getByLabel('Частота анализа по умолчанию').fill('5');
+  await enterValue(page.getByLabel('Частота анализа по умолчанию'), '5');
   await page.getByLabel('Включать анализ в новых встречах').uncheck();
   await page.getByText('Сохранить настройки встреч').click();
   await expect(page.getByText('Настройки встреч сохранены.')).toBeVisible();
@@ -247,13 +268,13 @@ test('настройки переживают reload, используются �
   await expect(page.getByLabel('Частота анализа по умолчанию')).toHaveValue('5');
   await page.goto('/meetings/new');
   await expect(page.getByRole('checkbox', { name: /Анализировать эмоции/ })).not.toBeChecked();
-  await page.getByLabel('Название', { exact: true }).fill('Новая встреча');
+  await enterValue(page.getByLabel('Название', { exact: true }), 'Новая встреча');
   await page.getByRole('button', { name: 'Создать и получить ссылку' }).click();
   await expect(page.getByText('Встреча создана')).toBeVisible();
   expect(state.created).toMatchObject({ analysis_enabled: false, analysis_fps: 5 });
   await page.goto('/settings');
   state.invalidSettings = true;
-  await page.getByLabel('Частота анализа по умолчанию').fill('4');
+  await enterValue(page.getByLabel('Частота анализа по умолчанию'), '4');
   await page.getByText('Сохранить настройки встреч').click();
   await expect(page.getByText(/Сервер отклонил настройки/)).toBeVisible();
   await page.reload();
@@ -298,4 +319,19 @@ test('мобильная навигация администратора пом�
   ).toBeLessThanOrEqual(320);
   await nav.getByRole('link', { name: 'Администрирование' }).click();
   await expect(page).toHaveURL(/\/admin$/);
+  const block = page.getByRole('button', { name: 'Заблокировать: Участник' });
+  await expect(block).toBeVisible();
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 640 });
+    await block.scrollIntoViewIfNeeded();
+    await expect(block).toBeInViewport({ ratio: 1 });
+    await block.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
 });

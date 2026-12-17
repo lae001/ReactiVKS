@@ -41,10 +41,15 @@ describe('маршруты-заглушки', () => {
   });
 
   it('комната загружается лениво', async () => {
-    renderApp('/room/m-active', { user: organizer });
+    const router = renderApp('/room/m-active', { user: organizer });
+    expect(document.documentElement).toHaveAttribute('data-room-page');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Еженедельная планерка команды' }),
     ).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('data-room-page');
+    await act(() => router.navigate('/meetings'));
+    await screen.findByRole('heading', { name: 'Встречи' });
+    expect(document.documentElement).not.toHaveAttribute('data-room-page');
   });
   it('404: «К списку встреч» всегда, «Назад» только если есть куда вернуться', async () => {
     mockNoSession();

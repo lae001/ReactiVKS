@@ -124,7 +124,7 @@ describe('главная организатора', () => {
     await user.clear(input);
     await user.type(input, 'https://vks.example.ru/j/demoactive');
     await user.click(screen.getByRole('button', { name: 'Перейти в лобби' }));
-    expect(router.state.location.pathname).toBe('/j/demoactive');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/j/demoactive'));
   });
 
   describe('«Завершить» в строке идущей встречи', () => {
@@ -234,7 +234,7 @@ it('обратный интервал дат объясняется без не�
   const spy = vi.spyOn(meetingsApi, 'listMeetings');
   renderHome();
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('С даты (UTC)'), '2026-12-31');
+  await user.type(await screen.findByLabelText('С даты (UTC)'), '2026-12-31');
   await user.type(screen.getByLabelText('По дату (UTC)'), '2026-01-01');
   expect(await screen.findByRole('alert')).toHaveTextContent('Начальная дата');
   expect(

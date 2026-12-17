@@ -114,18 +114,13 @@ export function createHttpMeetingsApi(): MeetingsApi {
       }),
 
     setConsent: async (decision, options) =>
-      options?.meetingId
-        ? apiFetch<ConsentResult>(`${BASE}/participants/me/consent`, {
-            method: 'PUT',
-            body: { decision },
-            query: { meeting_id: options.meetingId },
-          })
-        : apiFetch<ConsentResult>(`${BASE}/participants/me/consent`, {
-            method: 'PUT',
-            body: { decision },
-            auth: false,
-            headers: participantAuth(),
-          }),
+      apiFetch<ConsentResult>(`${BASE}/participants/me/consent`, {
+        method: 'PUT',
+        body: { decision, notice_version: options?.noticeVersion },
+        ...(options?.meetingId
+          ? { query: { meeting_id: options.meetingId } }
+          : { auth: false, headers: participantAuth() }),
+      }),
 
     rejoin: async () =>
       apiFetch<JoinResult>(`${BASE}/participants/me/rejoin`, {

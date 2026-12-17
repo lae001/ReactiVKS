@@ -2,19 +2,19 @@ import { useEmotions } from '@/features/emotions/use-emotions';
 import { LiveEmotionPanel } from '@/features/emotions/LiveEmotionPanel';
 import {
   RoomAudioRenderer,
-  useChat,
   useConnectionState,
   useDataChannel,
   useLocalParticipant,
   useParticipants,
   useRoomContext,
 } from '@livekit/components-react';
-import { ConnectionState, MediaDeviceFailure } from 'livekit-client';
+import { ConnectionState, LocalAudioTrack, MediaDeviceFailure } from 'livekit-client';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { meetingErrorMessage } from '@/features/meetings/errors';
+import { API_MODE } from '@/shared/api/meetings';
 import { paths } from '@/shared/config/routes';
 import { formatDuration } from '@/shared/lib/format';
 import type { RoomEntry } from '@/shared/lib/room-entry';
@@ -36,6 +36,7 @@ import { useChatNotifications, useUnreadTitle } from './chat-notifications';
 import { ChatToasts } from './ChatToasts';
 import { useMeetingElapsed } from './meeting-timer';
 import { ConnectionBanner } from './ConnectionBanner';
+import { MicTransmissionNotice } from './MicTransmissionNotice';
 import { useConsentToggle } from './consent';
 import { DevicesPanel } from './DevicesMenu';
 import { EMOTIONS_MOCK_NOTICE, mockEmotionSnapshot } from './emotions-mock';
@@ -45,6 +46,7 @@ import { isAgent, isService, roomParticipants } from './participants';
 import { ReactionsOverlay } from './ReactionsOverlay';
 import { type PublishData, REACTION_TOPIC, useReactions } from './reactions';
 import { clearRoomState, saveDevices } from './room-state';
+import { useLiveChat } from './use-live-chat';
 import { useRoomChat } from './use-room-chat';
 import { RoomGallery } from './RoomGallery';
 import type { LiveKitMeeting } from './LiveKitRoomView';
@@ -62,6 +64,7 @@ const clock = (timestamp: number) =>
 export function RoomShell({
   meeting,
   entry,
+  entered,
   onLeaveRequested,
   deviceNotice,
   onDismissNotice,
@@ -69,6 +72,7 @@ export function RoomShell({
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
+  entered: boolean;
   onLeaveRequested: () => void;
   deviceNotice: string | null;
   onDismissNotice: () => void;
@@ -88,9 +92,10 @@ export function RoomShell({
   const connectionState = useConnectionState();
   const live = useParticipants();
   const humans = live.filter((p) => !isService(p));
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  // Чат на LiveKit (тема lk.chat): история живет, пока открыта вкладка, и нигде не сохраняется
-  const chat = useChat();
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, microphoneTrack } =
+    useLocalParticipant();
+  const mic = microphoneTrack?.audioTrack;
+  const chat = useLiveChat(room);
   // Реакции (эмодзи) идут по каналу данных, без гарантии доставки; в чат они не попадают
   const publish = useCallback<PublishData>(
     (data, options) => localParticipant.publishData(data as Uint8Array<ArrayBuffer>, options),
@@ -129,7 +134,7 @@ export function RoomShell({
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [chatError, setChatError] = useState(false);
   const isOrganizer = entry.role === 'organizer';
-  const realEmotions = import.meta.env.VITE_API_MODE === 'http';
+  const realEmotions = API_MODE === 'http';
   const emotions = useEmotions(meeting.id, realEmotions && isOrganizer && meeting.analysis_enabled);
 
   // Время встречи – от ее начала (а не от открытия страницы): переживает обновление
@@ -210,6 +215,8 @@ export function RoomShell({
     setPending(action);
   }
 
+  if (!entered) return <div data-testid="lk-state" data-state={connectionState} />;
+
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-room-border px-4">
@@ -235,6 +242,11 @@ export function RoomShell({
       </header>
 
       <ConnectionBanner />
+      {connectionState === ConnectionState.Connected &&
+        isMicrophoneEnabled &&
+        mic instanceof LocalAudioTrack && (
+          <MicTransmissionNotice key={microphoneTrack?.trackSid} track={mic} />
+        )}
       <p className="sr-only" aria-live="polite">
         {consent.announcement}
       </p>

@@ -6,6 +6,7 @@ import { ApiError } from '@/shared/api/problem';
 import {
   clearParticipantToken,
   getParticipantSession,
+  getParticipantToken,
   type ParticipantSession,
 } from '@/shared/lib/participant-session';
 
@@ -77,7 +78,46 @@ export function useJoinFlow({
   });
 
   const join = useMutation({
-    mutationFn: (body: JoinBody) => meetingsApi.joinMeeting(inviteCode, body),
+    mutationFn: async (body: JoinBody) => {
+      const previous = getParticipantSession(inviteCode);
+      if (previous) {
+        let consent = previous.consent;
+        let consentError: ApiError | undefined;
+        if (body.consent) {
+          const decision = body.consent === 'granted' ? 'granted' : 'revoked';
+          try {
+            const saved = await meetingsApi.setConsent(decision, {
+              noticeVersion: body.notice_version,
+            });
+            if (saved.consent_state !== decision) throw new Error('Согласие не подтверждено');
+            consent = saved.consent_state;
+          } catch (error) {
+            // Для удалённого гостя изменение согласия тоже может вернуть 401.
+            // Только rejoin отличает истёкший токен от запрета на повторный вход.
+            if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
+            consentError = error;
+          }
+        }
+        if (getParticipantToken() !== previous.token)
+          throw new Error('Сессия участника изменилась');
+        try {
+          const result = await meetingsApi.rejoin();
+          if (getParticipantToken() !== previous.token)
+            throw new Error('Сессия участника изменилась');
+          if (consentError) throw new Error('Согласие не подтверждено', { cause: consentError });
+          return {
+            result: { ...result, participant_token: previous.token },
+            reused: { ...previous, consent },
+          };
+        } catch (error) {
+          // Сетевой сбой или заполненная комната не повод создавать второго участника.
+          if (!(error instanceof ApiError && error.code === 'unauthorized')) throw error;
+          if (getParticipantToken() !== previous.token) throw error;
+          clearParticipantToken();
+        }
+      }
+      return { result: await meetingsApi.joinMeeting(inviteCode, body), reused: undefined };
+    },
   });
   const { mutate } = join;
 
@@ -85,11 +125,11 @@ export function useJoinFlow({
     (body: JoinBody, since: number | null) => {
       const id = run.current;
       mutate(body, {
-        onSuccess: (result) => {
+        onSuccess: ({ result, reused }) => {
           if (id !== run.current) return;
           setPoll(null);
           setPhase('idle');
-          handlers.current.onJoined(result);
+          handlers.current.onJoined(result, reused);
         },
         onError: (error) => {
           if (id !== run.current) return;
@@ -113,15 +153,27 @@ export function useJoinFlow({
     [mutate],
   );
 
+  const since = poll?.since;
+  const { reset } = join;
   useEffect(() => {
-    if (!poll) return;
-    const timer = setTimeout(() => {
-      if (Date.now() - poll.since >= WAIT_LIMIT_MS) {
+    if (since === undefined) return;
+    // Отдельный предел действует и при длинном Retry-After или зависшем запросе.
+    const deadline = setTimeout(
+      () => {
+        run.current += 1;
+        reset();
         setPoll(null);
         setPhase('timed_out');
-        return;
-      }
-      attempt(poll.body, poll.since);
+      },
+      Math.max(0, since + WAIT_LIMIT_MS - Date.now()),
+    );
+    return () => clearTimeout(deadline);
+  }, [since, reset]);
+
+  useEffect(() => {
+    if (!poll || Date.now() + poll.delay >= poll.since + WAIT_LIMIT_MS) return;
+    const timer = setTimeout(() => {
+      if (Date.now() - poll.since < WAIT_LIMIT_MS) attempt(poll.body, poll.since);
     }, poll.delay);
     return () => clearTimeout(timer);
   }, [poll, attempt]);
@@ -134,34 +186,11 @@ export function useJoinFlow({
       run.current += 1;
       setTerminal(null);
       setPhase('idle');
-      // Эта вкладка уже входила в эту встречу: возвращаемся тем же участником (rejoin), а не заводим второго.
-      // Удаленный участник так не вернется (`participant_removed`), неизвестный серверу токен – обычный вход.
-      const previous = getParticipantSession(inviteCode);
-      if (!previous) return attempt(body, null);
-      const id = run.current;
-      meetingsApi
-        .rejoin()
-        .then((result) => {
-          if (id !== run.current) return;
-          handlers.current.onJoined({ ...result, participant_token: previous.token }, previous);
-        })
-        .catch((error: unknown) => {
-          if (id !== run.current) return;
-          if (
-            error instanceof ApiError &&
-            TERMINAL_CODES.has(error.code) &&
-            error.code !== 'not_found'
-          ) {
-            setTerminal(error);
-            return;
-          }
-          // токен недействителен или сбой: обычный вход (при 401 прежний токен забываем)
-          if (error instanceof ApiError && error.code === 'unauthorized') clearParticipantToken();
-          attempt(body, null);
-        });
+      attempt(body, null);
     },
     cancel() {
       run.current += 1;
+      reset();
       setPoll(null);
       setPhase('idle');
     },

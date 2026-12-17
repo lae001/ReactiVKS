@@ -129,10 +129,10 @@ export function UsersSection() {
           {q || status ? 'Никого не нашли. Измените поиск или фильтр.' : 'Пользователей пока нет.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full text-left text-sm">
+        <div className="relative overflow-x-auto rounded-xl border bg-card">
+          <table className="w-full text-left text-sm max-md:block">
             <caption className="sr-only">Пользователи Системы</caption>
-            <thead className="border-b text-muted-foreground">
+            <thead className="border-b text-muted-foreground max-md:sr-only">
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">
                   Пользователь
@@ -151,28 +151,34 @@ export function UsersSection() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y max-md:block">
               {users.map((u) => {
                 const self = u.id === me?.id;
                 return (
-                  <tr key={u.id}>
-                    <td className="px-4 py-3">
+                  <tr
+                    key={u.id}
+                    className="max-md:grid max-md:grid-cols-[1fr_auto] max-md:items-center max-md:gap-2 max-md:p-4"
+                  >
+                    <td className="wrap-anywhere max-md:col-span-2 md:px-4 md:py-3">
                       <div className="font-medium">
                         {u.display_name}
                         {self && <span className="font-normal text-muted-foreground"> (вы)</span>}
                       </div>
                       <div className="text-muted-foreground">{u.email}</div>
                     </td>
-                    <td className="px-4 py-3">{ROLE[u.role]}</td>
-                    <td className="px-4 py-3">
+                    <td className="md:px-4 md:py-3">{ROLE[u.role]}</td>
+                    <td className="md:px-4 md:py-3">
                       <Badge variant={u.status === 'blocked' ? 'outline' : 'secondary'}>
                         {u.status === 'blocked' ? 'Заблокирован' : 'Активен'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">
+                    <td className="text-muted-foreground max-md:col-span-2 md:px-4 md:py-3">
+                      <span className="md:hidden" aria-hidden>
+                        Последний вход —{' '}
+                      </span>
                       {u.last_login_at ? formatDateTime(u.last_login_at) : 'Не входил'}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="max-md:col-span-2 md:px-4 md:py-3 md:text-right">
                       <Button
                         variant="outline"
                         size="sm"
