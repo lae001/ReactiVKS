@@ -1,0 +1,74 @@
+services:
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VKS_HOST: ${VKS_HOST:-localhost}
+      LIVEKIT_HOST: ${LIVEKIT_HOST:-livekit.localhost}
+    ports:
+      - "${HTTPS_BIND_ADDRESS:-127.0.0.1}:80:80"
+      - "${HTTPS_BIND_ADDRESS:-127.0.0.1}:443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - nginx
+      - livekit
+    networks: [edge]
+
+  nginx:
+    ports: !reset []
+
+  meeting-service:
+    ports: !reset []
+    environment:
+      LIVEKIT_URL: http://livekit:7880
+
+  emotion-ml-service:
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+    depends_on:
+      livekit:
+        condition: service_started
+
+  livekit:
+    network_mode: !reset null
+    networks: [edge, backend]
+    ports:
+      - "${MEDIA_BIND_ADDRESS:-${HTTPS_BIND_ADDRESS:-127.0.0.1}}:7881:7881/tcp"
+      - "${MEDIA_BIND_ADDRESS:-${HTTPS_BIND_ADDRESS:-127.0.0.1}}:7882:7882/udp"
+      - "${MEDIA_BIND_ADDRESS:-${HTTPS_BIND_ADDRESS:-127.0.0.1}}:3478:3478/udp"
+      - "${MEDIA_BIND_ADDRESS:-${HTTPS_BIND_ADDRESS:-127.0.0.1}}:30000-30063:30000-30063/udp"
+    environment:
+      NODE_IP: ${LIVEKIT_NODE_IP:?Set LIVEKIT_NODE_IP to the IPv4 address reachable by clients}
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: false
+          advertise_internal_ip: true
+        turn:
+          enabled: true
+          udp_port: ${LIVEKIT_TURN_UDP_PORT:-3478}
+          tls_port: ${LIVEKIT_TURN_TLS_PORT:-0}
+          domain: "${LIVEKIT_TURN_DOMAIN:-}"
+          external_tls: ${LIVEKIT_TURN_EXTERNAL_TLS:-false}
+          relay_range_start: 30000
+          relay_range_end: 30063
+          # Allow the advertised SFU address when the stand uses a private LAN IPv4.
+          allow_restricted_peer_cidrs:
+            - ${LIVEKIT_NODE_IP:?}/32
+        room:
+          empty_timeout: 300
+          departure_timeout: 20
+          max_participants: 11
+        webhook:
+          api_key: ${LIVEKIT_API_KEY:?}
+          urls:
+            - http://meeting-service:8002/webhooks/livekit
+        logging:
+          level: info
+
+volumes:
+  caddy-data:

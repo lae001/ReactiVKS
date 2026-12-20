@@ -136,7 +136,8 @@ class RoomAnalyzer:
             return
         if publication.sid not in self._readers:
             # Средний слой simulcast (≈ 640×360) достаточен для лица и экономит декодирование.
-            publication.set_video_quality(rtc.VideoQuality.VIDEO_QUALITY_MEDIUM)
+            if publication.simulcasted:
+                publication.set_video_quality(rtc.VideoQuality.VIDEO_QUALITY_MEDIUM)
             log.info("Анализ камеры %s (%s)", participant.identity, publication.sid)
             pid = participant_id(participant)
             if self.auto_calibrate:

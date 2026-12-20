@@ -7,6 +7,8 @@ RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend ./
+ARG VITE_API_MODE=http
+ARG VITE_LIVEKIT_CONNECT_TIMEOUT_MS
 RUN pnpm build
 
 FROM nginx:1.27-alpine

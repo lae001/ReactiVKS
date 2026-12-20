@@ -29,8 +29,20 @@ import { RoomShell } from './RoomShell';
 const CONNECT_WATCHDOG_MS = 20_000;
 
 // На локальном стенде быстрее переходим к повторному входу при зависании ICE.
-// Повторная попытка и внешние серверы сохраняют стандартный таймаут LiveKit.
 const LOCAL_RELOAD_OPTIONS = { peerConnectionTimeout: 5_000 };
+
+const configuredConnectTimeout = Number(import.meta.env.VITE_LIVEKIT_CONNECT_TIMEOUT_MS);
+const EXTENDED_CONNECT_OPTIONS =
+  Number.isSafeInteger(configuredConnectTimeout) && configuredConnectTimeout > 0
+    ? {
+        websocketTimeout: configuredConnectTimeout,
+        peerConnectionTimeout: configuredConnectTimeout,
+      }
+    : undefined;
+// Сигнализация и установление WebRTC идут последовательно.
+const EXTENDED_WATCHDOG_MS = EXTENDED_CONNECT_OPTIONS
+  ? Math.max(CONNECT_WATCHDOG_MS, configuredConnectTimeout * 2 + 5_000)
+  : CONNECT_WATCHDOG_MS;
 
 export interface RoomConnection {
   url: string;
@@ -83,15 +95,18 @@ export function LiveKitRoomView({
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
   const leaveRequested = useRef(false);
+  const localReload =
+    retryAfterReload && /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
+  const watchdogMs = localReload ? CONNECT_WATCHDOG_MS : EXTENDED_WATCHDOG_MS;
   useEffect(() => {
     if (end) return;
     const timer = window.setTimeout(() => {
       if (!connected.current) {
         setEnd((prev) => prev ?? { kind: 'connect_failed', detail: 'CONNECT_TIMEOUT' });
       }
-    }, CONNECT_WATCHDOG_MS);
+    }, watchdogMs);
     return () => window.clearTimeout(timer);
-  }, [connection.token, end]);
+  }, [connection.token, end, watchdogMs]);
 
   const retrying =
     retryAfterReload && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
@@ -162,12 +177,7 @@ export function LiveKitRoomView({
       serverUrl={connection.url}
       token={connection.token}
       connect
-      connectOptions={
-        retryAfterReload &&
-        /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url)
-          ? LOCAL_RELOAD_OPTIONS
-          : undefined
-      }
+      connectOptions={localReload ? LOCAL_RELOAD_OPTIONS : EXTENDED_CONNECT_OPTIONS}
       video={devices.camera}
       audio={devices.mic}
       options={options}
