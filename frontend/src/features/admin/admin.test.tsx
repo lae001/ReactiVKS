@@ -201,6 +201,29 @@ describe('админка: пользователи (режим http)', () => {
     expect(requested).toBe(false);
   });
 
+  it.each([0, 1])(
+    'поясняет отсутствие сигнала ML только при пустом LiveKit, комнат: %i',
+    async (rooms) => {
+      server.use(
+        listHandler([]),
+        http.get('/api/v1/admin/health', () =>
+          HttpResponse.json({
+            status: 'degraded',
+            checked_at: '2026-12-21T13:41:51Z',
+            components: {
+              livekit: { status: 'ok', rooms },
+              'emotion-ml-service': { status: 'down', last_heartbeat: '2026-12-21T13:34:20Z' },
+            },
+          }),
+        ),
+      );
+      renderApp('/admin', { user: admin });
+      expect(await screen.findByText(/Недоступен · Последний сигнал/)).toBeVisible();
+      expect(screen.getByText(/Общее состояние: Частично доступен/)).toBeVisible();
+      expect(screen.queryAllByText(/Сейчас нет активных комнат/)).toHaveLength(rooms === 0 ? 1 : 0);
+    },
+  );
+
   it('недоступные операции EMO-101 показывают ответ сервера и позволяют повторить', async () => {
     server.use(
       listHandler([]),

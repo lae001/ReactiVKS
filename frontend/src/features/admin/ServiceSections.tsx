@@ -162,6 +162,15 @@ export function ServiceSections() {
                       ` · Участников: ${component.participants}`}
                     {component.last_heartbeat &&
                       ` · Последний сигнал: ${new Date(component.last_heartbeat).toLocaleString('ru-RU')}`}
+                    {name === 'emotion-ml-service' &&
+                      component.status === 'down' &&
+                      health.data.components.livekit?.status === 'ok' &&
+                      health.data.components.livekit.rooms === 0 && (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Сейчас нет активных комнат. Сигнал поступает во время анализа. Проверьте
+                          статус ещё раз на встрече с включённым анализом.
+                        </p>
+                      )}
                   </dd>
                 </div>
               ))}

@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 
 import {
   CHAT_SYNC_TOPIC,
@@ -75,6 +76,29 @@ describe('история чата', () => {
     vi.setSystemTime(NOW);
   });
   afterEach(() => vi.useRealTimers());
+
+  it('к моменту показа своего сообщения оно уже сохранено для немедленной перезагрузки', () => {
+    const publish = vi.fn().mockResolvedValue(undefined);
+    const saved = vi.fn();
+    const hook = renderHook(
+      (live: LiveChatMessage[]) => {
+        const { messages } = useRoomChat({
+          meetingId: 'm-1',
+          live,
+          selfIdentity: 'p_self',
+          humans: ['p_self'],
+          connected: true,
+          publish,
+        });
+        useLayoutEffect(() => {
+          if (messages.length) saved(loadChat('m-1'));
+        }, [messages]);
+      },
+      { initialProps: [] as LiveChatMessage[] },
+    );
+    hook.rerender([liveMsg(1, 'p_self')]);
+    expect(saved).toHaveBeenCalledWith([expect.objectContaining({ id: 'm1' })]);
+  });
 
   it('после обновления страницы своя история видна и дальше дополняется живыми сообщениями', () => {
     saveChat('m-1', [stored(1), stored(2)]);

@@ -35,11 +35,13 @@ it('готовый отчёт без анализируемых участник
   const { report } = getMockReport('m-ended')!;
   vi.mocked(apiFetch).mockResolvedValue({
     ...report,
+    model_version: null,
     summary: { ...report.summary, participants: [] },
   });
   show();
   expect(await screen.findByText('Нет данных анализа для отчёта.')).toBeInTheDocument();
   expect(screen.getByText('Вопрос о сроках')).toBeVisible();
+  expect(screen.queryByText(/Модель:/)).toBeNull();
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
 
@@ -62,6 +64,7 @@ it('готовый контракт отображает реальные пол
   show();
   expect(await screen.findByRole('heading', { name: 'Отчет по эмоциям' })).toBeInTheDocument();
   expect(await screen.findByRole('img', { name: /График вероятностей/ })).toBeInTheDocument();
+  expect(screen.getByText(/Модель:/)).toHaveTextContent(`Модель: ${fixture.report.model_version}.`);
   expect(screen.getByText('Вопрос о сроках')).toBeInTheDocument();
 });
 

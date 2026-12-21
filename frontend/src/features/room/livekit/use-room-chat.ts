@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   CHAT_SYNC_TOPIC,
@@ -71,9 +71,9 @@ export function useRoomChat({
     [stored, received, liveMessages],
   );
 
-  // При выгрузке страницы LiveKit сбрасывает поток чата. Не затираем им историю
-  // и не восстанавливаем её после явного выхода, когда хранилище уже очищено.
-  useEffect(() => {
+  // Сохраняем до показа сообщения: вкладку могут сразу обновить.
+  // При отключении LiveKit не затираем историю и не возвращаем её после выхода.
+  useLayoutEffect(() => {
     if (connected && messages.length > 0) saveChat(meetingId, messages);
   }, [connected, meetingId, messages]);
 

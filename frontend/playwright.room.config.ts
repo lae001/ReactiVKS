@@ -13,6 +13,7 @@ const mediaArgs = [
 export default defineConfig({
   testDir: './e2e',
   testMatch: '*.room.ts',
+  grepInvert: /@no-capture/,
   workers: 1,
   fullyParallel: false,
   reporter: 'list',
