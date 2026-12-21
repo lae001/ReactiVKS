@@ -8,9 +8,12 @@ import { Link } from 'react-router';
 import { usePageScrollLock } from '@/shared/hooks/use-page-scroll-lock';
 import { paths } from '@/shared/config/routes';
 import { loadDevicePrefs } from '@/shared/lib/device-prefs';
+import { parseInviteCode } from '@/shared/lib/invite';
 import type { RoomEntry } from '@/shared/lib/room-entry';
 import { Button } from '@/shared/ui/button';
+import { CopyLinkButton } from '@/shared/ui/copy-link-button';
 
+import { RoomLoading } from '../RoomLoading';
 import { RoomMessage } from '../RoomMessage';
 
 import {
@@ -29,7 +32,7 @@ import { RoomShell } from './RoomShell';
 const CONNECT_WATCHDOG_MS = 20_000;
 
 // На локальном стенде быстрее переходим к повторному входу при зависании ICE.
-const LOCAL_RELOAD_OPTIONS = { peerConnectionTimeout: 5_000 };
+const LOCAL_FIRST_ATTEMPT_OPTIONS = { peerConnectionTimeout: 5_000 };
 
 const configuredConnectTimeout = Number(import.meta.env.VITE_LIVEKIT_CONNECT_TIMEOUT_MS);
 const EXTENDED_CONNECT_OPTIONS =
@@ -69,15 +72,14 @@ export function LiveKitRoomView({
   entry,
   connection,
   onReconnect,
-  retryAfterReload = false,
+  attemptKind,
 }: {
   meeting: LiveKitMeeting;
   entry: RoomEntry;
   connection: RoomConnection;
   /** Запросить новый токен (rejoin или вход организатора) для «Подключиться снова» */
   onReconnect: () => void;
-  /** Только первая попытка после обновления вкладки. */
-  retryAfterReload?: boolean;
+  attemptKind: 'first' | 'reload' | 'retry';
 }) {
   const [end, setEnd] = useState<RoomEnd | null>(null);
   // Комната на весь экран: страница под ней не прокручивается (на экранах выхода прокрутка возвращается)
@@ -94,10 +96,18 @@ export function LiveKitRoomView({
 
   // Подключалась ли комната: отмену попытки (StrictMode, смена токена) нельзя путать с обрывом связи
   const connected = useRef(false);
+  // События SDK читают ref синхронно, интерфейс открываем один раз даже при переподключении.
+  const [entered, setEntered] = useState(false);
   const leaveRequested = useRef(false);
-  const localReload =
-    retryAfterReload && /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
-  const watchdogMs = localReload ? CONNECT_WATCHDOG_MS : EXTENDED_WATCHDOG_MS;
+  // На localhost повторяем первый вход один раз, в том числе у гостя без устройств.
+  const localServer = /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
+  const retryOnTimeout =
+    attemptKind === 'reload' ||
+    (attemptKind === 'first' &&
+      localServer &&
+      (entry.role === 'organizer' || (!devices.camera && !devices.mic)));
+  const shortLocalAttempt = localServer && retryOnTimeout;
+  const watchdogMs = shortLocalAttempt ? CONNECT_WATCHDOG_MS : EXTENDED_WATCHDOG_MS;
   useEffect(() => {
     if (end) return;
     const timer = window.setTimeout(() => {
@@ -109,7 +119,7 @@ export function LiveKitRoomView({
   }, [connection.token, end, watchdogMs]);
 
   const retrying =
-    retryAfterReload && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
+    retryOnTimeout && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
   useEffect(() => {
     if (!retrying) return;
     const timer = window.setTimeout(onReconnect, 1000);
@@ -131,6 +141,15 @@ export function LiveKitRoomView({
   if (end) {
     const { title, text, detail } = roomEndText(end, meeting.title);
     const exit = exitLink(entry);
+    // В другом браузере можно открыть только приглашение. Адрес комнаты требует сессии этой вкладки.
+    const code =
+      end.kind === 'connect_failed' &&
+      end.detail === 'WEBRTC_TIMEOUT' &&
+      entry.role === 'guest' &&
+      entry.inviteCode
+        ? parseInviteCode(entry.inviteCode)
+        : null;
+    const invitePath = code ? paths.join(code) : undefined;
     // главная кнопка уже ведет наружу (удален, завершена, вошли с другого устройства) – вторую не дублируем
     const primaryLeaves =
       end.kind === 'removed' || end.kind === 'duplicate' || end.kind === 'meeting_ended';
@@ -143,7 +162,7 @@ export function LiveKitRoomView({
       return (
         <RoomMessage
           title="Восстанавливаем соединение…"
-          text="После обновления страницы связь не восстановилась. Пробуем подключиться ещё раз."
+          text="Не удалось установить медиасоединение. Пробуем подключиться ещё раз."
           action={exitButton}
         />
       );
@@ -151,7 +170,11 @@ export function LiveKitRoomView({
     return (
       <RoomMessage
         title={title}
-        text={text}
+        text={
+          invitePath
+            ? 'Не удалось установить связь для звука и видео. Попробуйте подключиться снова или скопируйте приглашение и откройте его в другом браузере.'
+            : text
+        }
         detail={detail}
         action={
           end.kind === 'lost' || end.kind === 'connect_failed' || end.kind === 'left' ? (
@@ -166,23 +189,39 @@ export function LiveKitRoomView({
             exitButton
           )
         }
-        secondary={primaryLeaves ? undefined : exitButton}
+        secondary={
+          invitePath ? (
+            <>
+              <CopyLinkButton
+                url={new URL(invitePath, window.location.origin).href}
+                variant="room"
+                label="Копировать приглашение"
+              />
+              <Button asChild variant="room">
+                <Link to={invitePath}>К приглашению</Link>
+              </Button>
+            </>
+          ) : primaryLeaves ? undefined : (
+            exitButton
+          )
+        }
       />
     );
   }
 
-  return (
+  const room = (
     <LiveKitRoom
       key={connection.token}
       serverUrl={connection.url}
       token={connection.token}
       connect
-      connectOptions={localReload ? LOCAL_RELOAD_OPTIONS : EXTENDED_CONNECT_OPTIONS}
+      connectOptions={shortLocalAttempt ? LOCAL_FIRST_ATTEMPT_OPTIONS : EXTENDED_CONNECT_OPTIONS}
       video={devices.camera}
       audio={devices.mic}
       options={options}
       onConnected={() => {
         connected.current = true;
+        setEntered(true);
       }}
       onDisconnected={(reason?: DisconnectReason) => {
         const next = describeDisconnect(reason, leaveRequested.current);
@@ -230,6 +269,7 @@ export function LiveKitRoomView({
       data-lk-theme="default"
     >
       <RoomShell
+        entered={entered}
         meeting={meeting}
         entry={entry}
         onLeaveRequested={() => {
@@ -240,5 +280,14 @@ export function LiveKitRoomView({
         onDeviceNotice={setDeviceNotice}
       />
     </LiveKitRoom>
+  );
+
+  // SDK монтирует дочерние элементы только после создания комнаты.
+  // Держим заголовок и отмену видимыми и в этот промежуток.
+  return (
+    <>
+      {room}
+      {!entered && <RoomLoading role={entry.role} />}
+    </>
   );
 }

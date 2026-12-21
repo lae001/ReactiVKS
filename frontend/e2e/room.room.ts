@@ -1,7 +1,9 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expectConnected } from './local-meeting';
 import { checkLimitedChannel, prepareChannel } from './limited-channel';
 
 import {
+  denyMediaCapture,
   expectRemoteAudio,
   expectRemoteVideo,
   selectedIcePairs,
@@ -94,7 +96,7 @@ test('режим http: организатор создает и начинает
   await org.goto('/meetings');
   await expect(org.getByRole('heading', { level: 1, name: 'Встречи' })).toBeVisible();
   await expect(org.getByRole('region', { name: 'Ближайшие' })).toBeVisible();
-  expect(served).toContain('/api/v1/meetings');
+  await expect.poll(() => served).toContain('/api/v1/meetings');
 
   // 2. создание встречи: настройки по умолчанию из GET /settings (dev-api)
   await org.goto('/meetings/new');
@@ -104,7 +106,7 @@ test('режим http: организатор создает и начинает
   const inviteUrl = (await org.locator('p.break-all').innerText()).trim();
   const code = /\/j\/([a-z2-7]{10})$/.exec(inviteUrl)?.[1];
   expect(code, `ссылка-приглашение: ${inviteUrl}`).toBeTruthy();
-  expect(served).toContain('/api/v1/settings');
+  await expect.poll(() => served).toContain('/api/v1/settings');
 
   // 3. пока организатор не вошел, гость видит лобби, но войти не может (meeting_not_started)
   await guest.goto(`/j/${code}`);
@@ -255,7 +257,9 @@ test('режим http: организатор создает и начинает
 
   // 14. По приглашению удалённый гость со старой сессией получает отказ.
   await guest.goto(`/j/${code}`);
-  await guest.getByLabel('Как вас представить').fill('Анна Гостева');
+  const previousName = guest.getByLabel('Как вас представить');
+  await expect(previousName).toHaveValue('Анна Гостева');
+  await expect(previousName).not.toBeEditable();
   await guest.getByRole('radio', { name: /Разрешаю анализ/ }).check();
   await guest.getByRole('button', { name: 'Войти во встречу' }).click();
   await expect(guest.getByRole('heading', { name: 'Вас удалили из встречи' })).toBeVisible();
@@ -290,3 +294,174 @@ test('режим http: организатор создает и начинает
   await guestContext.close();
   await secondGuestContext.close();
 });
+
+for (const denied of [false, true]) {
+  test(
+    `гость ${denied ? 'без доступа к устройствам' : 'с камерой и микрофоном'} получает видео и звук после двух обновлений`,
+    { tag: denied ? '@receive-only' : '@media-reload' },
+    async ({ browser, page }) => {
+      await page.addInitScript(TRACK_PEER_CONNECTIONS);
+      await mockAuth(page, true);
+      await page.goto('/meetings/new');
+      await page.getByLabel('Название').pressSequentially('Media test');
+      await page.getByRole('checkbox', { name: /Анализировать эмоции/ }).uncheck();
+      await page.getByRole('button', { name: 'Создать и получить ссылку' }).click();
+      const invite = new URL((await page.locator('p.break-all').innerText()).trim());
+      await page.getByRole('link', { name: 'Открыть карточку' }).click();
+      await page.getByRole('button', { name: 'Начать встречу' }).click();
+      await expectConnected(page);
+
+      const context = await browser.newContext();
+      try {
+        const guest = await newPage(context, false);
+        if (denied) await denyMediaCapture(guest);
+        await guest.goto(invite.pathname);
+        if (denied) {
+          await expect(guest.getByRole('alert')).toContainText('не дал доступ к микрофону');
+          await expect(guest.getByRole('alert')).toContainText('не дал доступ к камере');
+        }
+        await guest.getByLabel('Как вас представить').pressSequentially('Guest');
+        await guest.getByRole('button', { name: 'Войти во встречу' }).click();
+        await guest.addInitScript(() => {
+          function checkBackground() {
+            if (document.body && document.readyState !== 'loading') {
+              for (const layer of [document.documentElement, document.body]) {
+                if (getComputedStyle(layer).backgroundColor !== 'rgb(18, 26, 32)') {
+                  document.documentElement.dataset.lightFrame = 'yes';
+                }
+              }
+            }
+            if (!document.querySelector('[data-testid="lk-state"][data-state="connected"]'))
+              requestAnimationFrame(checkBackground);
+          }
+          requestAnimationFrame(checkBackground);
+        });
+        for (let i = 0; i < 3; i++) {
+          if (i > 0) await guest.reload();
+          // При таймауте сохраняем только состояния WebRTC, без SDP, адресов и токенов.
+          try {
+            await expectConnected(guest);
+          } catch (error) {
+            const states = await guest.evaluate(() =>
+              (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.map((pc) => ({
+                ice: pc.iceConnectionState,
+                gathering: pc.iceGatheringState,
+                connection: pc.connectionState,
+              })),
+            );
+            await test.info().attach('webrtc.json', {
+              body: JSON.stringify(states),
+              contentType: 'application/json',
+            });
+            if (await guest.getByText(/WEBRTC_TIMEOUT/).isVisible()) {
+              await expect(guest.getByRole('link', { name: 'К приглашению' })).toHaveAttribute(
+                'href',
+                invite.pathname,
+              );
+              await expect(
+                guest.getByRole('button', { name: 'Копировать приглашение' }),
+              ).toBeVisible();
+            }
+            throw error;
+          }
+          await expectRemoteVideo(guest, organizer.display_name);
+          await expectRemoteAudio(guest, organizer.display_name);
+          if (!denied) {
+            await expectRemoteVideo(page, 'Guest');
+            await expectRemoteAudio(page, 'Guest');
+          }
+          if (i > 0) {
+            await expect(guest.locator('html')).not.toHaveAttribute('data-light-frame', 'yes');
+            if (denied)
+              await expect(guest.locator('html')).not.toHaveAttribute(
+                'data-capture-requested',
+                'yes',
+              );
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
+
+async function planWithoutCapture(page: Page, analysis: boolean) {
+  await denyMediaCapture(page);
+  await page.addInitScript(TRACK_PEER_CONNECTIONS, process.env.E2E_ICE_RELAY === '1');
+  await mockAuth(page, true);
+  await page.goto('/meetings/new');
+  await page.getByLabel('Название').pressSequentially('Chat test');
+  await page.getByRole('checkbox', { name: /Анализировать эмоции/ }).setChecked(analysis);
+  await page.getByRole('button', { name: 'Создать и получить ссылку' }).click();
+  return new URL((await page.locator('p.break-all').innerText()).trim()).pathname;
+}
+
+test(
+  'вход, чат и два обновления без устройств у обеих сторон',
+  { tag: '@no-capture' },
+  async ({ page, browser }) => {
+    const invitePath = await planWithoutCapture(page, false);
+    await page.getByRole('link', { name: 'Открыть карточку' }).click();
+    await page.getByRole('button', { name: 'Начать встречу' }).click();
+    await expectConnected(page);
+
+    const context = await browser.newContext({ permissions: [] });
+    try {
+      const guest = await newPage(context, false);
+      await denyMediaCapture(guest);
+      await guest.goto(invitePath);
+      await expect(guest.getByRole('alert')).toContainText('не дал доступ к микрофону');
+      const name = guest.getByLabel('Как вас представить');
+      await name.pressSequentially('Guest');
+      await expect(name).toHaveValue('Guest');
+      await guest.getByRole('button', { name: 'Войти во встречу' }).click();
+      await page.getByRole('button', { name: 'Чат' }).click();
+      for (let i = 0; i < 3; i++) {
+        if (i) await guest.reload();
+        await expectConnected(guest);
+        if (i)
+          await expect(guest.locator('html')).not.toHaveAttribute('data-capture-requested', 'yes');
+        await guest.getByRole('button', { name: 'Чат' }).click();
+        if (i > 0) {
+          await expect(guest.getByText('Test ' + (i - 1), { exact: true })).toBeVisible({
+            timeout: 15000,
+          });
+        }
+        const message = 'Test ' + i;
+        await guest.getByLabel('Сообщение').pressSequentially(message);
+        await guest.getByRole('button', { name: 'Отправить' }).click();
+        await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 10000 });
+      }
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  'гость без устройств вводит имя, отказывается от анализа и отменяет ожидание',
+  { tag: '@no-capture' },
+  async ({ page, browser }) => {
+    const invitePath = await planWithoutCapture(page, true);
+    const context = await browser.newContext({ permissions: [] });
+    try {
+      const guest = await newPage(context, false);
+      await denyMediaCapture(guest);
+      await guest.goto(invitePath);
+      await expect(guest.getByRole('alert')).toContainText('не дал доступ к камере');
+      const name = guest.getByLabel('Как вас представить');
+      await name.pressSequentially('Guest');
+      await guest.getByRole('radio', { name: /Участвую без анализа/ }).check();
+      await expect(name).toHaveValue('Guest');
+      const enter = guest.getByRole('button', { name: 'Войти во встречу' });
+      await enter.click();
+      await expect(guest.getByText('Встреча еще не началась')).toBeVisible();
+      await guest.getByRole('button', { name: 'Отменить ожидание' }).click();
+      await expect(enter).toBeEnabled();
+      await expect(name).toHaveValue('Guest');
+    } finally {
+      await context.close();
+    }
+  },
+);

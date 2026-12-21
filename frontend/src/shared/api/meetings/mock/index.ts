@@ -382,6 +382,13 @@ export function createMockMeetingsApi(now: () => Date = () => new Date()): MockM
       }
       if (meeting.status === 'ended') fail('meeting_ended');
       if (!meeting.analysis_enabled) fail('analysis_disabled');
+      if (participant.is_removed) fail('participant_removed');
+      if (
+        decision === 'granted' &&
+        options?.noticeVersion !== undefined &&
+        options.noticeVersion !== MOCK_CONSENT_NOTICE.version
+      )
+        fail('notice_outdated');
       participant.consent_state = decision;
       return { consent_state: decision, synced: true };
     },

@@ -16,8 +16,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    // Учитываем также истечение сессии и смену аккаунта в другой вкладке.
+    const unsubscribe = useSessionStore.subscribe((next, prev) => {
+      if (prev.user && prev.user.id !== next.user?.id) queryClient.clear();
+    });
     if (useSessionStore.getState().status === 'unknown') void restoreSession();
-  }, []);
+    return unsubscribe;
+  }, [queryClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -28,20 +33,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authApi.register(data);
         return authApi.login({ email: data.email, password: data.password });
       },
-      logout: async () => {
-        try {
-          await authApi.logout();
-        } finally {
-          // данные кэша принадлежат прошлому пользователю
-          queryClient.clear();
-        }
-      },
+      logout: authApi.logout,
       retry: async () => {
         useSessionStore.setState({ status: 'unknown' });
         await restoreSession();
       },
     }),
-    [status, user, queryClient],
+    [status, user],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

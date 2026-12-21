@@ -1,6 +1,8 @@
 import { defineConfig, type Project } from '@playwright/test';
+import { installedBrowserProjects } from './e2e/installed-browsers';
 
 const localInvite = process.env.E2E_LOCAL_INVITE;
+const mediaArgs = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
 const webkit: Project = {
   name: 'webkit',
   use: {
@@ -21,11 +23,10 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5184',
     trace: 'off',
-    launchOptions: {
-      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-    },
+    launchOptions: { args: mediaArgs },
   },
   projects: [
+    ...(localInvite ? installedBrowserProjects([...mediaArgs, '--mute-audio']) : []),
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'chrome', use: { browserName: 'chromium', channel: 'chrome' } },
     ...(localInvite ? [webkit] : []),

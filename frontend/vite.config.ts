@@ -19,6 +19,16 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@': path.resolve(import.meta.dirname, './src') },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          // SDK поставляется одним модулем. Сохраняем его в кэше при изменении интерфейса ВК.
+          codeSplitting: {
+            groups: [{ name: 'livekit-sdk', test: /[\\/]livekit-client[\\/]dist[\\/]/ }],
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       proxy: {

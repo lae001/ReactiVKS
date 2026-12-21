@@ -23,11 +23,13 @@ const OPTIONS: { value: ConsentChoice; title: string; hint: string }[] = [
  * по умолчанию не выбран, текст уведомления версионируется.
  */
 export function ConsentFieldset({
+  disabled,
   notice,
   value,
   onChange,
   error,
 }: {
+  disabled?: boolean;
   notice: NonNullable<JoinInfo['consent_notice']>;
   value: ConsentChoice | null;
   onChange: (v: ConsentChoice) => void;
@@ -35,6 +37,7 @@ export function ConsentFieldset({
 }) {
   return (
     <fieldset
+      disabled={disabled}
       className="flex flex-col gap-3 rounded-xl border bg-card p-4"
       aria-describedby={error ? 'consent-notice consent-error' : 'consent-notice'}
     >

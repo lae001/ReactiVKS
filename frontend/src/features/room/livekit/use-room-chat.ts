@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   CHAT_SYNC_TOPIC,
@@ -10,6 +10,7 @@ import {
   MAX_REPLY_DELAY_MS,
   mergeMessages,
   parseSync,
+  REQUEST_INTERVAL_MS,
   REQUESTER_QUIET_MS,
   saveChat,
   type StoredMessage,
@@ -25,9 +26,9 @@ export interface LiveChatMessage {
 }
 
 /**
- * Чат со своей историей поверх `useChat`: сообщения из LiveKit, сохраненные во вкладке (переживают обновление
+ * Чат со своей историей: сообщения из LiveKit, сохраненные во вкладке (переживают обновление
  * страницы) и полученные от других участников при входе. Историческая пачка в счетчик непрочитанных и в
- * уведомления не попадает: они считаются по живому потоку `useChat`. Реакции в историю не входят.
+ * уведомления не попадает: они считаются по живому потоку. Реакции в историю не входят.
  */
 export function useRoomChat({
   meetingId,
@@ -70,10 +71,11 @@ export function useRoomChat({
     [stored, received, liveMessages],
   );
 
-  // Хранилище вкладки обновляется при каждом изменении (не состояние: setState здесь не нужен)
-  useEffect(() => {
-    saveChat(meetingId, messages);
-  }, [meetingId, messages]);
+  // Сохраняем до показа сообщения: вкладку могут сразу обновить.
+  // При отключении LiveKit не затираем историю и не возвращаем её после выхода.
+  useLayoutEffect(() => {
+    if (connected && messages.length > 0) saveChat(meetingId, messages);
+  }, [connected, meetingId, messages]);
 
   // Свежие значения для обработчиков, которые живут дольше одного рендера
   const latest = useRef({ messages, humans, selfIdentity, publish });
@@ -89,12 +91,28 @@ export function useRoomChat({
 
   // При входе в комнату запрашиваем историю у тех, кто в ней уже есть
   const requested = useRef(false);
+  const retried = useRef(false);
   useEffect(() => {
-    if (!connected || requested.current) return;
-    requested.current = true;
-    void latest.current
-      .publish(encodeRequest(), { reliable: true, topic: CHAT_SYNC_TOPIC })
-      .catch(() => undefined);
+    if (!connected) return;
+    function request() {
+      void latest.current
+        .publish(encodeRequest(), { reliable: true, topic: CHAT_SYNC_TOPIC })
+        .catch(() => undefined);
+    }
+    if (!requested.current) {
+      requested.current = true;
+      request();
+    }
+    // У остальных участников на момент первого запроса ещё может не быть
+    // данных о госте. Без ответа повторяем один раз с учётом лимита запросов.
+    const hasPeers = () => latest.current.humans.some((id) => id !== latest.current.selfIdentity);
+    if (!hasPeers() || retried.current || lastHistoryAt.current) return;
+    const timer = setTimeout(() => {
+      if (lastHistoryAt.current || !hasPeers()) return;
+      retried.current = true;
+      request();
+    }, REQUEST_INTERVAL_MS + MAX_REPLY_DELAY_MS);
+    return () => clearTimeout(timer);
   }, [connected]);
 
   const receive = useCallback((message: IncomingData) => {

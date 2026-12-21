@@ -23,6 +23,10 @@ const lk = vi.hoisted(() => ({
   onSync: undefined as ((message: unknown) => void) | undefined,
 }));
 
+vi.mock('./use-live-chat', () => ({
+  useLiveChat: () => ({ chatMessages: lk.messages, send: lk.send }),
+}));
+
 vi.mock('@livekit/components-react', () => ({
   useParticipants: () => lk.participants,
   useDataChannel: (topic: string, onMessage: (message: unknown) => void) => {
@@ -31,7 +35,6 @@ vi.mock('@livekit/components-react', () => ({
     return { send: vi.fn(), isSending: false, message: undefined };
   },
   useConnectionState: () => lk.state,
-  useChat: () => ({ chatMessages: lk.messages, send: lk.send, isSending: false }),
   useLocalParticipant: () => ({
     localParticipant: {
       identity: 'p_org',
@@ -49,7 +52,6 @@ vi.mock('./RoomGallery', () => ({
   RoomGallery: () => <section aria-label="Галерея участников" />,
 }));
 vi.mock('./DevicesMenu', () => ({ DevicesPanel: () => <p>Панель устройств</p> }));
-vi.mock('./ConnectionBanner', () => ({ ConnectionBanner: () => null }));
 
 const person = (
   identity: string,
@@ -82,7 +84,7 @@ const organizerEntry: RoomEntry = {
 };
 const guestEntry: RoomEntry = { ...organizerEntry, role: 'guest', displayName: 'Анна' };
 
-function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
+function renderShell(entry: RoomEntry, room: typeof meeting = meeting, entered = true) {
   const router = createMemoryRouter(
     [
       {
@@ -92,6 +94,7 @@ function renderShell(entry: RoomEntry, room: typeof meeting = meeting) {
             <RoomShell
               meeting={room}
               entry={entry}
+              entered={entered}
               onLeaveRequested={lk.leaveRequested}
               deviceNotice={null}
               onDismissNotice={() => undefined}
@@ -128,9 +131,28 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('обновление во время входа', () => {
+  it.each(['disconnected', 'connecting'])(
+    'до первого подключения (%s) нет полосы и галереи',
+    (state) => {
+      lk.state = state;
+      renderShell(guestEntry, meeting, false);
+      expect(screen.getByTestId('lk-state')).toHaveAttribute('data-state', state);
+      expect(screen.queryByLabelText('Галерея участников')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Подключаемся к встрече/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('при восстановлении связи галерея остаётся, видна полоса переподключения', () => {
+    lk.state = 'reconnecting';
+    renderShell(guestEntry);
+    expect(screen.getByLabelText('Галерея участников')).toBeVisible();
+    expect(screen.getByText(/Переподключаемся/)).toBeVisible();
+    expect(screen.queryByText('Входим во встречу…')).not.toBeInTheDocument();
+  });
+
   it('отменяет незавершённое подключение при выгрузке страницы, но не при её сохранении в кэше', () => {
     lk.state = 'connecting';
-    renderShell(guestEntry);
+    renderShell(guestEntry, meeting, false);
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     expect(lk.disconnect).not.toHaveBeenCalled();
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
@@ -227,7 +249,7 @@ describe('чат (lk.chat)', () => {
     expect(within(list).getByText(/^Вы ·/)).toBeInTheDocument();
   });
 
-  it('отправка идет через useChat; сбой отправки – сообщение', async () => {
+  it('отправляет текст через LiveKit и показывает ошибку при сбое', async () => {
     const user = userEvent.setup();
     renderShell(guestEntry);
     await user.click(screen.getByRole('button', { name: 'Чат' }));
@@ -438,8 +460,9 @@ describe('согласие на анализ (PUT /participants/me/consent)', ()
       consent_notice: { version: 'v2', text_md: 'Новый текст уведомления' },
     });
     const user = userEvent.setup();
-    renderShell(guestEntry);
+    renderShell({ ...guestEntry, noticeVersion: 'v1' });
     await user.click(toggle());
+    expect(set).toHaveBeenCalledWith('granted', { noticeVersion: 'v1' });
 
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Обновилось уведомление об анализе эмоций',
@@ -448,9 +471,14 @@ describe('согласие на анализ (PUT /participants/me/consent)', ()
     expect(within(dialog).getByText('Новый текст уведомления')).toBeVisible();
     expect(set).toHaveBeenCalledTimes(1);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Разрешаю анализ' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await user.click(toggle());
+    expect(set).toHaveBeenCalledTimes(1);
+    const reopened = await screen.findByRole('alertdialog');
+    await user.click(within(reopened).getByRole('button', { name: 'Разрешаю анализ' }));
     await waitFor(() => expect(set).toHaveBeenCalledTimes(2));
-    expect(set).toHaveBeenLastCalledWith('granted', undefined);
+    expect(set).toHaveBeenLastCalledWith('granted', { noticeVersion: 'v2' });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 

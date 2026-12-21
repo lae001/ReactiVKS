@@ -5,6 +5,16 @@ import { resetSession } from '@/shared/api/session';
 
 import { server } from './server';
 
+// В jsdom нет методов <dialog>. Модальность и возврат фокуса проверяем в Playwright.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
+
 // Node-овский fetch не принимает относительные адреса, а приложение ходит на /api/... (один origin).
 const nativeFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, init) =>

@@ -27,3 +27,38 @@ it('отказ сервера сохраняет введённый текст �
   expect(await screen.findByText(/Не удалось сохранить отметку/)).toBeInTheDocument();
   expect(screen.getByLabelText('Название отметки')).toHaveValue('Вопрос');
 });
+
+it('сводка учитывает только текущие оценки, после отзыва согласия скрывается график гостя', () => {
+  const data = emptyEmotions();
+  data.analysis = 'active';
+  const ts = new Date().toISOString();
+  const person = { participant_id: 'p', display_name: 'Гость', role: 'guest' as const };
+  data.participants = [
+    {
+      ...person,
+      state: 'analyzing',
+      last: { ts, dominant: 'happy', confidence: 1, p: [0, 0, 0, 1, 0, 0, 0] },
+    },
+  ];
+  data.history.p = [
+    { ts, confidence: 1 },
+    { ts, confidence: 1 },
+  ];
+  const { rerender } = render(<LiveEmotionPanel meetingId="m" data={data} status="Подключено" />);
+  expect(screen.getByRole('region', { name: 'Сводка встречи' })).toHaveTextContent(
+    'анализируется 1',
+  );
+  expect(screen.getByRole('img', { name: /Уверенность/ })).toBeInTheDocument();
+  rerender(
+    <LiveEmotionPanel
+      meetingId="m"
+      data={{ ...data, participants: [{ ...person, state: 'no_consent', last: null }] }}
+      status="Подключено"
+    />,
+  );
+  expect(screen.getByText('Без анализа')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Сводка встречи' })).toHaveTextContent(
+    'Пока нет данных для сводки',
+  );
+  expect(screen.queryByRole('img', { name: /Уверенность/ })).not.toBeInTheDocument();
+});

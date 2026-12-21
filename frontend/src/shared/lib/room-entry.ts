@@ -12,6 +12,8 @@ export interface RoomEntry {
   cameraOn: boolean;
   micOn: boolean;
   inviteCode?: string;
+  /** Версия уведомления, показанного гостю в лобби. */
+  noticeVersion?: string;
   /** id участника из JoinResult: по нему комната отличает себя в списке участников */
   participantId?: string;
   /** Встреча из JoinResult: гость не может запросить GET /meetings/{id} (он только для владельца) */
@@ -31,6 +33,7 @@ export function readRoomEntry(state: unknown): RoomEntry | null {
     cameraOn: s.cameraOn ?? true,
     micOn: s.micOn ?? true,
     inviteCode: s.inviteCode,
+    noticeVersion: s.noticeVersion,
     participantId: s.participantId,
     meeting: s.meeting,
   };

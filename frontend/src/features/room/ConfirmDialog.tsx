@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/shared/ui/button';
 
@@ -28,25 +28,50 @@ export function ConfirmDialog({
   /** Для безопасных действий (например, «Разрешаю анализ») – не красная кнопка */
   confirmVariant?: 'destructive' | 'default';
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => confirmRef.current?.focus(), []);
+  const titleId = useId();
+  const textId = useId();
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!;
+    // Нативный модальный режим исключает из навигации и галерею, и нижнюю панель.
+    dialog.showModal();
+    cancelRef.current?.focus();
+    return () => dialog.close();
+  }, []);
 
   return (
-    <div
-      className="absolute inset-0 z-20 flex items-center justify-center bg-room/70 p-4"
-      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
+    <dialog
+      ref={dialogRef}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={textId}
+      className="dark m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-xl border border-room-border bg-room-surface p-5 text-room-foreground backdrop:bg-room/70"
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        } else if (event.key === 'Tab') {
+          // В диалоге только две кнопки. Во время запроса доступна только отмена.
+          event.preventDefault();
+          const confirm = confirmRef.current;
+          if (event.target === cancelRef.current && confirm && !confirm.disabled) confirm.focus();
+          else cancelRef.current?.focus();
+        }
+      }}
     >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        aria-describedby="confirm-text"
-        className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-room-border bg-room-surface p-5"
-      >
-        <h2 id="confirm-title" className="text-lg font-semibold">
+      <div className="flex flex-col gap-4 wrap-anywhere">
+        <h2 id={titleId} className="text-lg font-semibold">
           {title}
         </h2>
-        <p id="confirm-text" className="text-sm text-room-muted">
+        <p id={textId} className="text-sm text-room-muted">
           {text}
         </p>
         {error && (
@@ -54,8 +79,13 @@ export function ConfirmDialog({
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button variant="room" onClick={onCancel}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            ref={cancelRef}
+            className="border border-room-border"
+            variant="room"
+            onClick={onCancel}
+          >
             Отмена
           </Button>
           <Button ref={confirmRef} variant={confirmVariant} onClick={onConfirm} disabled={busy}>
@@ -63,6 +93,6 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

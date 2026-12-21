@@ -13,6 +13,8 @@ export type TokenResponse = components['schemas']['TokenResponse'];
 export type SessionStatus = 'unknown' | 'authenticated' | 'anonymous' | 'unavailable';
 
 interface SessionState {
+  /** Меняется при входе и выходе, сохраняется при обновлении токена той же сессии. */
+  revision: number;
   status: SessionStatus;
   /** Access-токен живет только здесь, в памяти: ни localStorage, ни sessionStorage (docs/frontend/README.md). */
   accessToken: string | null;
@@ -25,6 +27,7 @@ const REFRESH_LEEWAY_S = 60;
 const MIN_REFRESH_DELAY_S = 5;
 
 export const useSessionStore = create<SessionState>(() => ({
+  revision: 0,
   status: 'unknown',
   accessToken: null,
   user: null,
@@ -40,7 +43,13 @@ function cancelScheduledRefresh() {
 
 /** Сохраняет выданную пару и планирует упреждающее обновление по expires_in. */
 export function setSession(tokens: TokenResponse) {
+  inflightRefresh = null;
+  applyTokens(tokens, useSessionStore.getState().revision + 1);
+}
+
+function applyTokens(tokens: TokenResponse, revision: number) {
   useSessionStore.setState({
+    revision,
     status: 'authenticated',
     accessToken: tokens.access_token,
     user: tokens.user,
@@ -56,17 +65,22 @@ export function setSession(tokens: TokenResponse) {
 
 /** Меняет профиль в уже открытой сессии (например, после PATCH /users/me). */
 export function updateSessionUser(user: User) {
-  useSessionStore.setState({ user });
+  if (useSessionStore.getState().user?.id === user.id) useSessionStore.setState({ user });
 }
 
 export function clearSession(status: SessionStatus = 'anonymous') {
   cancelScheduledRefresh();
-  useSessionStore.setState({ status, accessToken: null, user: null });
+  inflightRefresh = null;
+  useSessionStore.setState((state) => ({
+    revision: state.revision + 1,
+    status,
+    accessToken: null,
+    user: null,
+  }));
 }
 
 /** Для тестов: вернуть хранилище к состоянию «только что открыли страницу». */
 export function resetSession() {
-  inflightRefresh = null;
   clearSession('unknown');
 }
 
@@ -77,13 +91,15 @@ export function resetSession() {
  * состояние сессии при этом не меняется.
  */
 export function refreshSession(): Promise<string | null> {
-  inflightRefresh ??= doRefresh().finally(() => {
-    inflightRefresh = null;
+  if (inflightRefresh) return inflightRefresh;
+  const request = doRefresh(useSessionStore.getState().revision).finally(() => {
+    if (inflightRefresh === request) inflightRefresh = null;
   });
-  return inflightRefresh;
+  inflightRefresh = request;
+  return request;
 }
 
-async function doRefresh(): Promise<string | null> {
+async function doRefresh(revision: number): Promise<string | null> {
   let response: Response;
   try {
     response = await fetch('/api/v1/auth/refresh', { method: 'POST' });
@@ -94,21 +110,31 @@ async function doRefresh(): Promise<string | null> {
       message: cause instanceof Error ? cause.message : 'Сбой сети',
     });
   }
+  if (useSessionStore.getState().revision !== revision) return null;
   if (response.status === 401) {
     clearSession();
     return null;
   }
   if (!response.ok) throw await toApiError(response);
   const tokens = (await response.json()) as TokenResponse;
-  setSession(tokens);
+  const current = useSessionStore.getState();
+  if (current.revision !== revision) return null;
+  // Cookie могла измениться после входа в другой вкладке. Не переключаем аккаунт
+  // в уже открытой форме и не повторяем её отправку от имени другого пользователя.
+  if (current.user && current.user.id !== tokens.user.id) {
+    clearSession();
+    return null;
+  }
+  applyTokens(tokens, revision);
   return tokens.access_token;
 }
 
 /** Стартовая проверка сессии: есть ли живая cookie. */
 export async function restoreSession(): Promise<void> {
+  const { revision } = useSessionStore.getState();
   try {
     await refreshSession();
   } catch {
-    clearSession('unavailable');
+    if (useSessionStore.getState().revision === revision) clearSession('unavailable');
   }
 }

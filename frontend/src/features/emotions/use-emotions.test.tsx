@@ -177,3 +177,53 @@ it('свежий отсчёт восстанавливает панель пос
   expect(result.current.data.analysis).toBe('unavailable');
   expect(result.current.data.participants[0]?.last).toBeNull();
 });
+
+it('сохраняет все отсчёты при ограничении перерисовок и сразу показывает отзыв согласия', () => {
+  const { result } = renderHook(() => useEmotions('m', true));
+  const socket = Socket.instances[0]!;
+  const person = { participant_id: 'p', display_name: 'Гость', role: 'guest' };
+  act(() =>
+    socket.receive({
+      type: 'subscribed',
+      meeting_id: 'm',
+      snapshot: {
+        labels: EMOTION_LABELS,
+        analysis: { state: 'active' },
+        participants: [{ ...person, state: 'analyzing', last: null }],
+      },
+    }),
+  );
+  function sample() {
+    act(() =>
+      socket.receive({
+        type: 'emotion.update',
+        meeting_id: 'm',
+        items: [
+          {
+            participant_id: 'p',
+            state: 'analyzing',
+            ts: new Date().toISOString(),
+            dominant: 'happy',
+            confidence: 1,
+            p: [0, 0, 0, 1, 0, 0, 0],
+          },
+        ],
+      }),
+    );
+  }
+  sample();
+  act(() => vi.advanceTimersByTime(100));
+  sample();
+  act(() => vi.advanceTimersByTime(100));
+  sample();
+  expect(result.current.data.history.p).toHaveLength(1);
+  act(() => vi.advanceTimersByTime(50));
+  expect(result.current.data.history.p).toHaveLength(3);
+  sample();
+  act(() =>
+    socket.receive({ type: 'participant.status', meeting_id: 'm', ...person, state: 'no_consent' }),
+  );
+  expect(result.current.data.participants[0]?.last).toBeNull();
+  act(() => vi.advanceTimersByTime(300));
+  expect(result.current.data.participants[0]?.state).toBe('no_consent');
+});

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiFetch } from '@/shared/api/client';
 import type { Marker } from '@/shared/api/types';
 import { Button } from '@/shared/ui/button';
+import { EmotionSummary } from './EmotionSummary';
 import type { EmotionData } from './stream';
 import { EmotionIndicator, ProbabilityBar } from './EmotionIndicator';
 
@@ -45,14 +46,20 @@ export function LiveEmotionPanel({
       <p role="status">
         {status} · {states[data.analysis]}
       </p>
+      {(data.analysis === 'active' || data.analysis === 'degraded') &&
+        data.participants.length > 0 && <EmotionSummary participants={data.participants} />}
+      <h2 className="sr-only">Эмоции участников</h2>
       {data.participants.length === 0 && <p>Данных участников пока нет.</p>}
       {data.participants.map((p) => {
-        const points = (data.history[p.participant_id] ?? []).filter(
-          (x) => Date.parse(x.ts) >= Date.now() - 300000,
-        );
+        const points =
+          p.state === 'no_consent' || p.state === 'left'
+            ? []
+            : (data.history[p.participant_id] ?? []).filter(
+                (x) => Date.parse(x.ts) >= Date.now() - 300000,
+              );
         return (
           <article key={p.participant_id} className="rounded-lg border border-room-border p-3">
-            <h3>{p.display_name}</h3>
+            <h3 className="wrap-anywhere">{p.display_name}</h3>
             <EmotionIndicator data={p} />
             {p.last && <ProbabilityBar p={p.last.p} />}
             {points.length > 1 && (

@@ -242,6 +242,19 @@ describe('http: гость и участник', () => {
     expect(search).toBe('');
   });
 
+  it('передаёт версию прочитанного уведомления при выдаче согласия', async () => {
+    setParticipantToken('pt_guest');
+    let body: unknown;
+    server.use(
+      http.put('/api/v1/participants/me/consent', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ consent_state: 'granted', synced: true });
+      }),
+    );
+    await api.setConsent('granted', { noticeVersion: 'v2' });
+    expect(body).toEqual({ decision: 'granted', notice_version: 'v2' });
+  });
+
   it('setConsent организатора: Bearer и ?meeting_id=', async () => {
     let auth: string | null = null;
     let search = '';

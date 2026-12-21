@@ -3,8 +3,6 @@ import { ConnectionState, MediaDeviceFailure } from 'livekit-client';
 /** Текст о состоянии соединения; null, когда все в порядке. */
 export function connectionNotice(state: ConnectionState): string | null {
   switch (state) {
-    case ConnectionState.Connecting:
-      return 'Подключаемся к встрече…';
     case ConnectionState.Reconnecting:
     case ConnectionState.SignalReconnecting:
       return 'Связь пропала. Переподключаемся, это займет несколько секунд…';

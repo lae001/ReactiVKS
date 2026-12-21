@@ -19,8 +19,10 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tracking-tight">{value}</dd>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <dd className="flex flex-col gap-1">
+        <span className="text-2xl font-semibold tracking-tight">{value}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </dd>
     </div>
   );
 }
@@ -36,6 +38,7 @@ export function MeetingReport({
   timelineStatus?: React.ReactNode;
 }) {
   const { overall, participants } = report.summary;
+  const modelVersion = report.model_version?.trim();
   const top = EMOTION_LABELS.filter((emotion) => overall.distribution[emotion] > 0).sort(
     (a, b) => overall.distribution[b] - overall.distribution[a],
   )[0];
@@ -149,7 +152,7 @@ export function MeetingReport({
 
       <p className="max-w-prose text-sm text-muted-foreground">
         {report.disclaimer} Встреча: {formatDateTime(report.meeting.started_at)}, длительность{' '}
-        {formatDuration(report.meeting.duration_s)}. Модель: {report.model_version}.
+        {formatDuration(report.meeting.duration_s)}.{modelVersion && ` Модель: ${modelVersion}.`}
       </p>
     </div>
   );

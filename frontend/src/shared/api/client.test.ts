@@ -212,7 +212,7 @@ describe('сессия', () => {
     server.use(
       http.post('/api/v1/auth/refresh', () => {
         refreshes += 1;
-        return HttpResponse.json(tokenResponse(admin, 'renewed', 900));
+        return HttpResponse.json(tokenResponse({ ...organizer, role: 'admin' }, 'renewed', 900));
       }),
     );
     signIn('first', 900);
@@ -249,5 +249,78 @@ describe('сессия', () => {
     server.use(http.post('/api/v1/auth/refresh', () => problem(500, 'internal_error')));
     await restoreSession();
     expect(useSessionStore.getState().status).toBe('unavailable');
+  });
+});
+
+describe('смена сессии во время запроса', () => {
+  it('при замене cookie в другой вкладке не меняет владельца открытой формы', async () => {
+    signIn();
+    const change = vi.fn(() => problem(401, 'unauthorized'));
+    server.use(
+      http.patch('/api/v1/users/me', change),
+      http.post('/api/v1/auth/refresh', () => HttpResponse.json(tokenResponse(admin))),
+    );
+    await expect(apiFetch('/api/v1/users/me', { method: 'PATCH' })).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState()).toMatchObject({ status: 'anonymous', user: null });
+  });
+
+  it('поздний refresh не возвращает пользователя после выхода', async () => {
+    signIn();
+    server.use(
+      http.post('/api/v1/auth/refresh', () => {
+        clearSession();
+        return HttpResponse.json(tokenResponse(organizer, 'late'));
+      }),
+    );
+    await expect(refreshSession()).resolves.toBeNull();
+    expect(useSessionStore.getState()).toMatchObject({
+      status: 'anonymous',
+      user: null,
+      accessToken: null,
+    });
+  });
+
+  it.each([401, 503])('ответ %i от старого refresh не отменяет новый вход', async (status) => {
+    server.use(
+      http.post('/api/v1/auth/refresh', () => {
+        setSession(tokenResponse(admin, 'current'));
+        return problem(status, 'unauthorized');
+      }),
+    );
+    await restoreSession();
+    expect(useSessionStore.getState()).toMatchObject({ user: admin, accessToken: 'current' });
+  });
+
+  it('не повторяет изменение профиля от имени другого пользователя после 401', async () => {
+    signIn();
+    const calls: (string | null)[] = [];
+    server.use(
+      http.patch('/api/v1/users/me', ({ request }) => {
+        calls.push(request.headers.get('Authorization'));
+        setSession(tokenResponse(admin, 'current'));
+        return problem(401, 'unauthorized');
+      }),
+    );
+    await expect(
+      apiFetch('/api/v1/users/me', { method: 'PATCH', body: { display_name: 'Иван' } }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(calls).toEqual(['Bearer access-1']);
+  });
+
+  it('после выхода запоздалый 401 не инициирует новый refresh', async () => {
+    signIn();
+    const refresh = vi.fn(() => problem(401, 'unauthorized'));
+    server.use(
+      http.post('/api/v1/auth/refresh', refresh),
+      http.get('/api/v1/users/me', () => {
+        clearSession();
+        return problem(401, 'unauthorized');
+      }),
+    );
+    await expect(apiFetch('/api/v1/users/me')).rejects.toMatchObject({ status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
