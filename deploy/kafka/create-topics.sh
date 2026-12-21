@@ -17,7 +17,21 @@ awk '
   "$BIN/kafka-topics.sh" --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
     --topic "$name" --partitions "$partitions" --replication-factor 1 \
     --config "retention.ms=$retention" --config min.insync.replicas=1
-  "$BIN/kafka-configs.sh" --bootstrap-server "$BOOTSTRAP" --alter \
-    --entity-type topics --entity-name "$name" --add-config "retention.ms=$retention" >/dev/null
+  # The broker can acknowledge topic creation before its metadata is visible to kafka-configs.
+  attempts=1
+  until output=$("$BIN/kafka-configs.sh" --bootstrap-server "$BOOTSTRAP" --alter \
+    --entity-type topics --entity-name "$name" --add-config "retention.ms=$retention" 2>&1); do
+    case "$output" in
+      *UnknownTopicOrPartitionException*)
+        if [ "$attempts" -lt 5 ]; then
+          attempts=$((attempts + 1))
+          sleep 1
+          continue
+        fi
+        ;;
+    esac
+    printf '%s\n' "$output" >&2
+    exit 1
+  done
   echo "topic $name: partitions=$partitions retention.ms=$retention"
 done

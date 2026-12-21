@@ -32,8 +32,20 @@ import { RoomShell } from './RoomShell';
 const CONNECT_WATCHDOG_MS = 20_000;
 
 // На локальном стенде быстрее переходим к повторному входу при зависании ICE.
-// Повторная попытка и внешние серверы сохраняют стандартный таймаут LiveKit.
 const LOCAL_FIRST_ATTEMPT_OPTIONS = { peerConnectionTimeout: 5_000 };
+
+const configuredConnectTimeout = Number(import.meta.env.VITE_LIVEKIT_CONNECT_TIMEOUT_MS);
+const EXTENDED_CONNECT_OPTIONS =
+  Number.isSafeInteger(configuredConnectTimeout) && configuredConnectTimeout > 0
+    ? {
+        websocketTimeout: configuredConnectTimeout,
+        peerConnectionTimeout: configuredConnectTimeout,
+      }
+    : undefined;
+// Сигнализация и установление WebRTC идут последовательно.
+const EXTENDED_WATCHDOG_MS = EXTENDED_CONNECT_OPTIONS
+  ? Math.max(CONNECT_WATCHDOG_MS, configuredConnectTimeout * 2 + 5_000)
+  : CONNECT_WATCHDOG_MS;
 
 export interface RoomConnection {
   url: string;
@@ -87,16 +99,6 @@ export function LiveKitRoomView({
   // События SDK читают ref синхронно, интерфейс открываем один раз даже при переподключении.
   const [entered, setEntered] = useState(false);
   const leaveRequested = useRef(false);
-  useEffect(() => {
-    if (end) return;
-    const timer = window.setTimeout(() => {
-      if (!connected.current) {
-        setEnd((prev) => prev ?? { kind: 'connect_failed', detail: 'CONNECT_TIMEOUT' });
-      }
-    }, CONNECT_WATCHDOG_MS);
-    return () => window.clearTimeout(timer);
-  }, [connection.token, end]);
-
   // На localhost повторяем первый вход один раз, в том числе у гостя без устройств.
   const localServer = /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connection.url);
   const retryOnTimeout =
@@ -104,6 +106,18 @@ export function LiveKitRoomView({
     (attemptKind === 'first' &&
       localServer &&
       (entry.role === 'organizer' || (!devices.camera && !devices.mic)));
+  const shortLocalAttempt = localServer && retryOnTimeout;
+  const watchdogMs = shortLocalAttempt ? CONNECT_WATCHDOG_MS : EXTENDED_WATCHDOG_MS;
+  useEffect(() => {
+    if (end) return;
+    const timer = window.setTimeout(() => {
+      if (!connected.current) {
+        setEnd((prev) => prev ?? { kind: 'connect_failed', detail: 'CONNECT_TIMEOUT' });
+      }
+    }, watchdogMs);
+    return () => window.clearTimeout(timer);
+  }, [connection.token, end, watchdogMs]);
+
   const retrying =
     retryOnTimeout && end?.kind === 'connect_failed' && end.detail === 'WEBRTC_TIMEOUT';
   useEffect(() => {
@@ -201,7 +215,7 @@ export function LiveKitRoomView({
       serverUrl={connection.url}
       token={connection.token}
       connect
-      connectOptions={retryOnTimeout && localServer ? LOCAL_FIRST_ATTEMPT_OPTIONS : undefined}
+      connectOptions={shortLocalAttempt ? LOCAL_FIRST_ATTEMPT_OPTIONS : EXTENDED_CONNECT_OPTIONS}
       video={devices.camera}
       audio={devices.mic}
       options={options}

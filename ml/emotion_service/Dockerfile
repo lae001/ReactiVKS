@@ -31,6 +31,11 @@ ENV ML_MODEL_CARD=/models/emotion/model_card.json \
     ML_FACE_MESH_MODEL=/models/mediapipe/face_landmarker.task \
     ML_ATTRIBUTES_CARD=/models/attributes/attributes_card.json
 
+# MediaPipe loads these libraries when it initializes the face landmarker, including in CPU mode.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libegl1 libgles2 \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --system --uid 10001 --no-create-home vks
 USER vks
 # HTTP-сервер воркера LiveKit Agents (/ – проверка живости) – порт 8081 в режиме start.

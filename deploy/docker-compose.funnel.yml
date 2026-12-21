@@ -1,0 +1,33 @@
+services:
+  nginx:
+    image: vks/nginx-funnel
+    build:
+      args:
+        VITE_LIVEKIT_CONNECT_TIMEOUT_MS: "40000"
+
+  funnel:
+    image: tailscale/tailscale:stable
+    container_name: vks-demo-funnel
+    restart: unless-stopped
+    environment:
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_HOSTNAME: reactivks-demo
+      TS_USERSPACE: "true"
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_BOOT_TIMEOUT: 30m
+    volumes:
+      - funnel-state:/var/lib/tailscale
+    networks: [edge]
+
+  funnel-proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    network_mode: service:funnel
+    volumes:
+      - ./nginx/funnel.conf:/etc/nginx/nginx.conf:ro
+
+volumes:
+  funnel-state:
+    external: true
+    name: vks-demo_funnel-state
