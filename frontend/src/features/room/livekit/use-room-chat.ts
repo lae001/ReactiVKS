@@ -10,12 +10,14 @@ import {
   MAX_REPLY_DELAY_MS,
   mergeMessages,
   parseSync,
+  RECOVERY_WINDOW_MS,
   REQUEST_INTERVAL_MS,
   REQUESTER_QUIET_MS,
   saveChat,
   type StoredMessage,
 } from './chat-history';
 import type { IncomingData, PublishData } from './reactions';
+import { readJson, roomKey, writeJson } from './room-state';
 
 /** Сообщение чата LiveKit (`ReceivedChatMessage`) в том, что нужно истории. */
 export interface LiveChatMessage {
@@ -47,6 +49,11 @@ export function useRoomChat({
   publish: PublishData;
 }) {
   const [stored] = useState(() => loadChat(meetingId));
+  // Не пересылаем от своего имени чужую историю, даже если в ней указан наш identity.
+  const [lastSent] = useState(() => {
+    const id = readJson(roomKey.lastSent(meetingId));
+    return stored.find((item) => item.id === id);
+  });
   const [received, setReceived] = useState<StoredMessage[]>([]);
 
   const liveMessages = useMemo<StoredMessage[]>(
@@ -67,15 +74,18 @@ export function useRoomChat({
     [live],
   );
   const messages = useMemo(
-    () => mergeMessages(stored, received, liveMessages),
+    () => mergeMessages(stored, liveMessages, received),
     [stored, received, liveMessages],
   );
 
   // Сохраняем до показа сообщения: вкладку могут сразу обновить.
   // При отключении LiveKit не затираем историю и не возвращаем её после выхода.
   useLayoutEffect(() => {
-    if (connected && messages.length > 0) saveChat(meetingId, messages);
-  }, [connected, meetingId, messages]);
+    if (!connected || !messages.length) return;
+    saveChat(meetingId, messages);
+    const last = live.at(-1);
+    if (last?.from?.isLocal) writeJson(roomKey.lastSent(meetingId), last.id);
+  }, [connected, meetingId, messages, live]);
 
   // Свежие значения для обработчиков, которые живут дольше одного рендера
   const latest = useRef({ messages, humans, selfIdentity, publish });
@@ -95,8 +105,14 @@ export function useRoomChat({
   useEffect(() => {
     if (!connected) return;
     function request() {
+      const recent =
+        lastSent &&
+        lastSent.from === latest.current.selfIdentity &&
+        Date.now() - lastSent.at <= RECOVERY_WINDOW_MS
+          ? lastSent
+          : undefined;
       void latest.current
-        .publish(encodeRequest(), { reliable: true, topic: CHAT_SYNC_TOPIC })
+        .publish(encodeRequest(recent), { reliable: true, topic: CHAT_SYNC_TOPIC })
         .catch(() => undefined);
     }
     if (!requested.current) {
@@ -113,7 +129,7 @@ export function useRoomChat({
       request();
     }, REQUEST_INTERVAL_MS + MAX_REPLY_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [connected]);
+  }, [connected, lastSent]);
 
   const receive = useCallback((message: IncomingData) => {
     if (message.topic !== CHAT_SYNC_TOPIC || !message.from || message.from.isLocal) return;
@@ -126,6 +142,11 @@ export function useRoomChat({
     if (sync.type === 'history_request') {
       if (!requestLimiter.current(sender, now)) return;
       requestedAt.current.set(sender, now);
+      // sendText может завершиться перед обновлением вкладки, пока данные ещё в пути.
+      if (sync.lastSent?.from === sender) {
+        const restored = { ...sync.lastSent, name: message.from.name || 'Участник' };
+        setReceived((current) => mergeMessages(current, [restored]));
+      }
       const { humans: people, selfIdentity: self, messages: have, publish: send } = latest.current;
       // отвечает один: наименьшая identity среди остальных (не считая запросившего)
       if (chooseResponder([...new Set([...people, self])], sender) !== self) return;

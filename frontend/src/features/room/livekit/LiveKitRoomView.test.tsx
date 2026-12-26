@@ -47,10 +47,11 @@ function renderView(
   attemptKind: 'first' | 'reload' | 'retry' = 'first',
   onReconnect = vi.fn(),
   url = 'ws://x',
+  View = LiveKitRoomView,
 ) {
   return render(
     <MemoryRouter>
-      <LiveKitRoomView
+      <View
         meeting={meeting}
         entry={entry}
         connection={{ url, token: 't' }}
@@ -124,6 +125,34 @@ describe('ожидание первого подключения', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ['first', 'wss://vks.example.org', 85_000],
+    ['reload', 'wss://vks.example.org', 85_000],
+    ['retry', 'wss://vks.example.org', 85_000],
+    ['first', 'ws://localhost:7880', 20_000],
+  ] as const)('настройки Funnel при %s на %s', async (kind, url, deadline) => {
+    // Параметры подключения читаются при загрузке модуля.
+    vi.stubEnv('VITE_LIVEKIT_CONNECT_TIMEOUT_MS', '40000');
+    vi.resetModules();
+    try {
+      const { LiveKitRoomView: configuredView } = await import('./LiveKitRoomView');
+      const entry = { ...guest, cameraOn: false, micOn: false };
+      renderView(entry, kind, vi.fn(), url, configuredView);
+      expect(handlers.connectOptions).toEqual(
+        deadline === 20_000
+          ? { peerConnectionTimeout: 5000 }
+          : { websocketTimeout: 40_000, peerConnectionTimeout: 40_000 },
+      );
+      act(() => vi.advanceTimersByTime(deadline - 1));
+      expect(screen.getByTestId('room')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByText(/CONNECT_TIMEOUT/)).toBeVisible();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it.each([

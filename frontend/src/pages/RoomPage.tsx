@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
@@ -7,7 +6,8 @@ import { ApiError } from '@/shared/api/problem';
 
 import { EmotionIndicator } from '@/features/emotions/EmotionIndicator';
 import { EmotionPanel } from '@/features/emotions/EmotionPanel';
-import { type ChatMessage, ChatPanel } from '@/features/room/ChatPanel';
+import { RoomSidePanel } from '@/features/room/RoomSidePanel';
+import type { ChatMessage } from '@/features/room/ChatPanel';
 import { ConfirmDialog } from '@/features/room/ConfirmDialog';
 import { RoomLoading } from '@/features/room/RoomLoading';
 import { exitLink } from '@/features/room/livekit/exit-link';
@@ -32,12 +32,6 @@ import { MOCK_CHAT, MOCK_EMOTION_SNAPSHOT } from '@/shared/mocks/data';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { CopyLinkButton } from '@/shared/ui/copy-link-button';
-
-const TAB_TITLE: Record<SidePanelTab, string> = {
-  participants: 'Участники',
-  emotions: 'Эмоции',
-  chat: 'Чат',
-};
 
 /** Раскладка галереи по числу плиток (до 10 участников). */
 function galleryCols(n: number): string {
@@ -316,80 +310,37 @@ function Room({
           })}
         </section>
 
-        {panel && (
-          <aside
-            aria-label={TAB_TITLE[panel]}
-            className="absolute inset-0 z-10 flex flex-col border-room-border bg-room sm:left-auto sm:w-96 sm:border-l lg:static lg:w-96"
-          >
-            <div className="flex h-12 shrink-0 items-center gap-1 border-b border-room-border px-2">
-              <div role="tablist" aria-label="Боковая панель" className="flex flex-1 gap-1">
-                {(Object.keys(TAB_TITLE) as SidePanelTab[])
-                  .filter((t) => t !== 'emotions' || (isOrganizer && meeting.analysis_enabled))
-                  .map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      id={`tab-${t}`}
-                      aria-selected={panel === t}
-                      aria-controls="side-panel"
-                      onClick={() => setPanel(t)}
-                      className={cn(
-                        'h-8 rounded-md px-3 text-sm text-room-muted transition-colors hover:text-room-foreground',
-                        panel === t && 'bg-room-surface text-room-foreground',
-                      )}
-                    >
-                      {TAB_TITLE[t]}
-                      {t === 'participants' && ` · ${participants.length}`}
-                    </button>
-                  ))}
-              </div>
-              <Button
-                variant="room"
-                size="icon"
-                className="size-8 bg-transparent"
-                onClick={() => setPanel(null)}
-                aria-label="Закрыть панель"
-              >
-                <X />
-              </Button>
-            </div>
-            <div
-              id="side-panel"
-              role="tabpanel"
-              aria-labelledby={`tab-${panel}`}
-              className="min-h-0 flex-1 overflow-y-auto p-4"
-            >
-              {panel === 'participants' && (
-                <ParticipantsPanel
-                  participants={participants}
-                  canModerate={isOrganizer}
-                  onMute={(id) =>
-                    setOthers((list) => list.map((p) => (p.id === id ? { ...p, micOn: false } : p)))
-                  }
-                  onRemove={(id) => setRemoveTarget(participants.find((p) => p.id === id) ?? null)}
-                />
-              )}
-              {panel === 'emotions' && <EmotionPanel participants={emotions} elapsed={elapsed} />}
-              {panel === 'chat' && (
-                <ChatPanel
-                  messages={messages}
-                  onSend={(text) =>
-                    setMessages((list) => [
-                      ...list,
-                      {
-                        id: `m${list.length + 1}`,
-                        author: 'Вы',
-                        text,
-                        at: formatDuration(elapsed),
-                      },
-                    ])
-                  }
-                />
-              )}
-            </div>
-          </aside>
-        )}
+        <RoomSidePanel
+          key={meeting.id}
+          panel={panel}
+          onChange={setPanel}
+          count={participants.length}
+          showEmotions={isOrganizer && meeting.analysis_enabled}
+          messages={messages}
+          onSend={(text) =>
+            setMessages((list) => [
+              ...list,
+              {
+                id: `m${list.length + 1}`,
+                author: 'Вы',
+                text,
+                at: formatDuration(elapsed),
+              },
+            ])
+          }
+        >
+          {panel === 'participants' && (
+            <ParticipantsPanel
+              participants={participants}
+              canModerate={isOrganizer}
+              onMute={(id) =>
+                setOthers((list) => list.map((p) => (p.id === id ? { ...p, micOn: false } : p)))
+              }
+              onRemove={(id) => setRemoveTarget(participants.find((p) => p.id === id) ?? null)}
+            />
+          )}
+          {panel === 'emotions' && <EmotionPanel participants={emotions} elapsed={elapsed} />}
+        </RoomSidePanel>
 
         {confirmEnd && (
           <ConfirmDialog
