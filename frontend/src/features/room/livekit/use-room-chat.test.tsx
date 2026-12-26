@@ -7,6 +7,8 @@ import {
   encodeRequest,
   loadChat,
   MAX_REPLY_DELAY_MS,
+  parseSync,
+  RECOVERY_WINDOW_MS,
   REQUEST_INTERVAL_MS,
   REQUESTER_QUIET_MS,
   saveChat,
@@ -76,6 +78,49 @@ describe('история чата', () => {
     vi.setSystemTime(NOW);
   });
   afterEach(() => vi.useRealTimers());
+
+  it('обновление после отправки восстанавливает пропущенный текст у другого гостя без дубля', () => {
+    const receiver = setup({ selfIdentity: 'p_b' });
+    const own = liveMsg(59, 'p_self');
+    const sender = setup({ live: [own] });
+    sender.hook.unmount();
+    const rejoined = setup();
+    const payload = syncCalls(rejoined.publish)[0]![0];
+    const packet = { ...request('p_self'), payload };
+    act(() => receiver.hook.result.current.receive(packet));
+    expect(receiver.hook.result.current.messages).toEqual([
+      expect.objectContaining({ id: own.id, text: own.message, from: 'p_self', name: 'p_self' }),
+    ]);
+    act(() => vi.advanceTimersByTime(REQUEST_INTERVAL_MS + 1));
+    act(() => receiver.hook.result.current.receive(packet));
+    receiver.hook.rerender({ selfIdentity: 'p_b', live: [own] });
+    expect(receiver.hook.result.current.messages).toHaveLength(1);
+    expect(receiver.hook.result.current.messages[0]?.name).toBe('Анна');
+  });
+
+  it('не прикладывает чужую историю, старый текст и сообщения другого участника вкладки', () => {
+    const getRequest = (selfIdentity: string) => {
+      const { publish, hook } = setup({ selfIdentity });
+      hook.unmount();
+      return parseSync(syncCalls(publish)[0]![0], Date.now());
+    };
+    const empty = { v: 1, type: 'history_request' };
+    saveChat('m-1', [stored(59, { from: 'p_self' })]);
+    expect(getRequest('p_self')).toEqual(empty);
+    setup({ live: [liveMsg(59, 'p_self')] }).hook.unmount();
+    expect(getRequest('p_b')).toEqual(empty);
+    vi.advanceTimersByTime(RECOVERY_WINDOW_MS);
+    expect(getRequest('p_self')).toEqual(empty);
+  });
+
+  it('отбрасывает приписанный другому автору текст и просроченную копию', () => {
+    const { hook } = setup();
+    const payload = encodeRequest(stored(59));
+    act(() => hook.result.current.receive({ ...request('p_other'), payload }));
+    act(() => vi.advanceTimersByTime(RECOVERY_WINDOW_MS));
+    act(() => hook.result.current.receive({ ...request('p_b'), payload }));
+    expect(hook.result.current.messages).toEqual([]);
+  });
 
   it('к моменту показа своего сообщения оно уже сохранено для немедленной перезагрузки', () => {
     const publish = vi.fn().mockResolvedValue(undefined);

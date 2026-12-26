@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { denyMediaCapture } from './media-helpers';
 
 // Комната в режиме mock (/room/m-active): страница занимает окно ровно, без прокрутки документа по горизонтали и
 // по вертикали, левый край корня – 0. Запуск: pnpm test:e2e:layout.
@@ -20,6 +21,7 @@ const WIDTHS = [
 ] as const;
 
 async function signIn(page: Page) {
+  await denyMediaCapture(page);
   await page.route('**/api/v1/auth/config', (r) =>
     r.fulfill({ json: { registration_enabled: false, password_reset_enabled: false } }),
   );
@@ -203,4 +205,32 @@ test('длинная переписка на телефоне прокручив
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(input).toBeInViewport({ ratio: 1 });
   await expectFitsWindow(page, 'длинное сообщение');
+});
+
+test('320px: навигация с клавиатуры и черновик чата организатора', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto('/room/m-active');
+  const opener = page.getByRole('button', { name: 'Чат', exact: true });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const chat = page.getByRole('tab', { name: 'Чат' });
+  await expect(chat).toBeFocused();
+  const input = page.getByLabel('Сообщение', { exact: true });
+  await input.fill('Черновик встречи');
+  await chat.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: 'Эмоции' })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(page.getByRole('tab', { name: /Участники/ })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(chat).toBeFocused();
+  await input.press('Escape');
+  await expect(opener).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('Черновик встречи');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(page.getByText('Черновик встречи')).toHaveCount(1);
+  await expectFitsWindow(page, 'чат организатора');
 });

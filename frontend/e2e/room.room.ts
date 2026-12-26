@@ -424,14 +424,22 @@ test(
           await expect(guest.locator('html')).not.toHaveAttribute('data-capture-requested', 'yes');
         await guest.getByRole('button', { name: 'Чат' }).click();
         if (i > 0) {
-          await expect(guest.getByText('Test ' + (i - 1), { exact: true })).toBeVisible({
+          const previous = 'Test ' + (i - 1);
+          await expect(guest.getByText(previous, { exact: true })).toHaveCount(1, {
             timeout: 15000,
+          });
+          await expect(page.getByText(previous, { exact: true })).toHaveCount(1, {
+            timeout: 10000,
           });
         }
         const message = 'Test ' + i;
         await guest.getByLabel('Сообщение').pressSequentially(message);
         await guest.getByRole('button', { name: 'Отправить' }).click();
-        await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 10000 });
+        // Второй раз обновляем сразу после подтверждения отправки, не ожидая получателя.
+        await expect(guest.getByLabel('Сообщение')).toHaveValue('');
+        if (i !== 1) {
+          await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 10000 });
+        }
       }
     } finally {
       await context.close();

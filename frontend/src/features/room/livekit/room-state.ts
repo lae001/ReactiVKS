@@ -9,6 +9,7 @@ const PREFIX = 'vks.room';
 export const roomKey = {
   devices: (meetingId: string) => `${PREFIX}.devices.${meetingId}`,
   chat: (meetingId: string) => `${PREFIX}.chat.${meetingId}`,
+  lastSent: (meetingId: string) => `${PREFIX}.lastSent.${meetingId}`,
   startedAt: (meetingId: string) => `${PREFIX}.startedAt.${meetingId}`,
 };
 

@@ -25,6 +25,7 @@ describe('состояние комнаты во вкладке (sessionStorage)
     saveDevices('m-1', { mic: false, camera: false });
     saveDevices('m-2', { mic: false, camera: false });
     sessionStorage.setItem(roomKey.chat('m-1'), '[]');
+    sessionStorage.setItem(roomKey.lastSent('m-1'), '"m2"');
     sessionStorage.setItem(roomKey.startedAt('m-1'), '123');
     clearRoomState('m-1');
     expect(sessionStorage.length).toBe(1);

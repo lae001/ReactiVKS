@@ -83,12 +83,18 @@ export function saveChat(meetingId: string, messages: StoredMessage[]) {
 // ---------- Протокол синхронизации ----------
 
 export type SyncMessage =
-  | { v: 1; type: 'history_request' }
+  | { v: 1; type: 'history_request'; lastSent?: StoredMessage }
   | { v: 1; type: 'history'; part: number; parts: number; messages: StoredMessage[] };
 
-export function encodeRequest(): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ v: 1, type: 'history_request' }));
+export function encodeRequest(lastSent?: StoredMessage): Uint8Array {
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ v: 1, type: 'history_request', lastSent }),
+  );
+  return lastSent && payload.byteLength > MAX_CHUNK_BYTES ? encodeRequest() : payload;
 }
+
+// Время на обновление вкладки и повторное подключение (до 85 с на стенде).
+export const RECOVERY_WINDOW_MS = 120_000;
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
@@ -136,7 +142,13 @@ export function parseSync(payload: Uint8Array, now = Date.now()): SyncMessage | 
     return null;
   }
   if (!isRecord(data) || data.v !== 1) return null;
-  if (data.type === 'history_request') return { v: 1, type: 'history_request' };
+  if (data.type === 'history_request') {
+    const lastSent = validateMessage(data.lastSent, now);
+    if (lastSent && now - lastSent.at <= RECOVERY_WINDOW_MS) {
+      return { v: 1, type: 'history_request', lastSent };
+    }
+    return { v: 1, type: 'history_request' };
+  }
   if (data.type !== 'history') return null;
   const { part, parts, messages } = data;
   if (

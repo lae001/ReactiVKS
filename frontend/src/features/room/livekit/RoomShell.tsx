@@ -18,12 +18,11 @@ import { API_MODE } from '@/shared/api/meetings';
 import { paths } from '@/shared/config/routes';
 import { formatDuration } from '@/shared/lib/format';
 import type { RoomEntry } from '@/shared/lib/room-entry';
-import { cn } from '@/shared/lib/utils';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { CopyLinkButton } from '@/shared/ui/copy-link-button';
 
-import { ChatPanel } from '../ChatPanel';
+import { RoomSidePanel } from '../RoomSidePanel';
 import { EmotionPanel } from '@/features/emotions/EmotionPanel';
 
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -50,12 +49,6 @@ import { useLiveChat } from './use-live-chat';
 import { useRoomChat } from './use-room-chat';
 import { RoomGallery } from './RoomGallery';
 import type { LiveKitMeeting } from './LiveKitRoomView';
-
-const TAB_TITLE: Record<SidePanelTab, string> = {
-  participants: 'Участники',
-  emotions: 'Эмоции',
-  chat: 'Чат',
-};
 
 const clock = (timestamp: number) =>
   new Date(timestamp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -132,7 +125,6 @@ export function RoomShell({
     setPanelState(value);
   }
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const [chatError, setChatError] = useState(false);
   const isOrganizer = entry.role === 'organizer';
   const realEmotions = API_MODE === 'http';
   const emotions = useEmotions(meeting.id, realEmotions && isOrganizer && meeting.analysis_enabled);
@@ -154,10 +146,6 @@ export function RoomShell({
   const analysisOn = meeting.analysis_enabled && !consent.disabled;
   // Панель эмоций – только организатору и только если во встрече включен анализ
   const showEmotions = isOrganizer && analysisOn;
-  const tabs: SidePanelTab[] = showEmotions
-    ? ['participants', 'emotions', 'chat']
-    : ['participants', 'chat'];
-
   async function toggle(kind: 'mic' | 'camera') {
     try {
       if (kind === 'mic') await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
@@ -250,14 +238,12 @@ export function RoomShell({
       <p className="sr-only" aria-live="polite">
         {consent.announcement}
       </p>
-      {(deviceNotice || chatError || consent.error) && (
+      {(deviceNotice || consent.error) && (
         <p
           role="alert"
           className="flex items-center justify-between gap-3 bg-destructive/15 px-4 py-2 text-sm"
         >
-          {deviceNotice ??
-            consent.error ??
-            'Не удалось отправить сообщение. Проверьте соединение и повторите.'}
+          {deviceNotice ?? consent.error}
           <Button
             variant="room"
             size="icon"
@@ -265,7 +251,6 @@ export function RoomShell({
             aria-label="Скрыть сообщение"
             onClick={() => {
               onDismissNotice();
-              setChatError(false);
               consent.dismissError();
             }}
           >
@@ -282,106 +267,67 @@ export function RoomShell({
           onOpen={() => setPanel('chat')}
           onExpire={notifications.dismissToast}
         />
-        {panel && (
-          <aside
-            aria-label={TAB_TITLE[panel]}
-            className="absolute inset-0 z-10 flex flex-col border-room-border bg-room sm:left-auto sm:w-96 sm:border-l lg:static lg:w-96"
-          >
-            <div className="flex h-12 shrink-0 items-center gap-1 border-b border-room-border px-2">
-              <div role="tablist" aria-label="Боковая панель" className="flex flex-1 gap-1">
-                {tabs.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    role="tab"
-                    id={`tab-${t}`}
-                    aria-selected={panel === t}
-                    aria-controls="side-panel"
-                    onClick={() => setPanel(t)}
-                    className={cn(
-                      'h-8 rounded-md px-3 text-sm text-room-muted transition-colors hover:text-room-foreground',
-                      panel === t && 'bg-room-surface text-room-foreground',
-                    )}
-                  >
-                    {TAB_TITLE[t]}
-                    {t === 'participants' && ` · ${people.length}`}
-                  </button>
-                ))}
+        <RoomSidePanel
+          key={meeting.id}
+          panel={panel}
+          onChange={setPanel}
+          count={people.length}
+          showEmotions={showEmotions}
+          connected={connectionState === ConnectionState.Connected}
+          messages={
+            panel === 'chat'
+              ? roomChat.messages.map((m) => ({
+                  id: m.id,
+                  author: m.from === selfIdentity ? 'Вы' : m.name,
+                  text: m.text,
+                  at: clock(m.at),
+                }))
+              : []
+          }
+          onSend={chat.send}
+        >
+          {panel === 'participants' && (
+            <ParticipantsPanel
+              participants={people}
+              canModerate={isOrganizer}
+              onMute={(id) =>
+                ask({
+                  kind: 'mute_audio',
+                  identity: id,
+                  name: people.find((p) => p.id === id)?.name ?? 'участник',
+                })
+              }
+              onMuteCamera={(id) =>
+                ask({
+                  kind: 'mute_video',
+                  identity: id,
+                  name: people.find((p) => p.id === id)?.name ?? 'участник',
+                })
+              }
+              onRemove={(id) =>
+                ask({
+                  kind: 'remove',
+                  identity: id,
+                  name: people.find((p) => p.id === id)?.name ?? 'участник',
+                })
+              }
+            />
+          )}
+          {panel === 'emotions' &&
+            (realEmotions ? (
+              <LiveEmotionPanel key={meeting.id} {...emotions} />
+            ) : (
+              <div className="flex flex-col gap-4">
+                <p
+                  role="note"
+                  className="rounded-md border border-signal/50 bg-signal/10 px-3 py-2 text-xs"
+                >
+                  {EMOTIONS_MOCK_NOTICE}
+                </p>
+                <EmotionPanel participants={mockEmotionSnapshot(people)} elapsed={elapsed} />
               </div>
-              <Button
-                variant="room"
-                size="icon"
-                className="size-8 bg-transparent"
-                onClick={() => setPanel(null)}
-                aria-label="Закрыть панель"
-              >
-                <X />
-              </Button>
-            </div>
-            <div
-              id="side-panel"
-              role="tabpanel"
-              aria-labelledby={`tab-${panel}`}
-              className="min-h-0 flex-1 overflow-y-auto p-4"
-            >
-              {panel === 'participants' && (
-                <ParticipantsPanel
-                  participants={people}
-                  canModerate={isOrganizer}
-                  onMute={(id) =>
-                    ask({
-                      kind: 'mute_audio',
-                      identity: id,
-                      name: people.find((p) => p.id === id)?.name ?? 'участник',
-                    })
-                  }
-                  onMuteCamera={(id) =>
-                    ask({
-                      kind: 'mute_video',
-                      identity: id,
-                      name: people.find((p) => p.id === id)?.name ?? 'участник',
-                    })
-                  }
-                  onRemove={(id) =>
-                    ask({
-                      kind: 'remove',
-                      identity: id,
-                      name: people.find((p) => p.id === id)?.name ?? 'участник',
-                    })
-                  }
-                />
-              )}
-              {panel === 'emotions' &&
-                (realEmotions ? (
-                  <LiveEmotionPanel key={meeting.id} {...emotions} />
-                ) : (
-                  <div className="flex flex-col gap-4">
-                    <p
-                      role="note"
-                      className="rounded-md border border-signal/50 bg-signal/10 px-3 py-2 text-xs"
-                    >
-                      {EMOTIONS_MOCK_NOTICE}
-                    </p>
-                    <EmotionPanel participants={mockEmotionSnapshot(people)} elapsed={elapsed} />
-                  </div>
-                ))}
-              {panel === 'chat' && (
-                <ChatPanel
-                  messages={roomChat.messages.map((m) => ({
-                    id: m.id,
-                    author: m.from === selfIdentity ? 'Вы' : m.name,
-                    text: m.text,
-                    at: clock(m.at),
-                  }))}
-                  onSend={(text) => {
-                    setChatError(false);
-                    chat.send(text).catch(() => setChatError(true));
-                  }}
-                />
-              )}
-            </div>
-          </aside>
-        )}
+            ))}
+        </RoomSidePanel>
 
         {consent.notice && (
           <ConfirmDialog

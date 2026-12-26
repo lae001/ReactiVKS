@@ -261,6 +261,71 @@ describe('чат (lk.chat)', () => {
     await user.type(screen.getByLabelText('Сообщение'), 'ещё');
     await user.click(screen.getByRole('button', { name: 'Отправить' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Не удалось отправить сообщение/);
+
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('ещё');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(lk.send).toHaveBeenLastCalledWith('ещё');
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('');
+    expect(screen.queryByText(/Не удалось отправить сообщение/)).toBeNull();
+  });
+
+  it('при переподключении оставляет текст до ручной отправки после восстановления связи', async () => {
+    const user = userEvent.setup();
+    lk.state = 'reconnecting';
+    renderShell(guestEntry);
+    const opener = screen.getByRole('button', { name: 'Чат' });
+    await user.click(opener);
+    await user.type(screen.getByLabelText('Сообщение'), 'ответ{Enter}');
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+    lk.state = 'connected';
+    await user.click(screen.getByRole('button', { name: 'Закрыть панель' }));
+    await user.click(opener);
+    expect(lk.send).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(lk.send).toHaveBeenCalledWith('ответ');
+  });
+
+  it('не отправляет повторно до ответа и сохраняет черновик при закрытии чата', async () => {
+    const user = userEvent.setup();
+    let fail!: (error: Error) => void;
+    lk.send.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    renderShell(guestEntry);
+    const open = () => user.click(screen.getByRole('button', { name: 'Чат' }));
+    await open();
+    await user.type(screen.getByLabelText('Сообщение'), 'черновик{Enter}{Enter}');
+    expect(lk.send).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Закрыть панель' }));
+    await act(async () => fail(new Error('offline')));
+    await open();
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('черновик');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Не удалось отправить/);
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain('черновик');
+  });
+
+  it('вкладки гостя доступны стрелками, Escape возвращает фокус и сохраняет ввод', async () => {
+    const user = userEvent.setup();
+    renderShell(guestEntry);
+    const opener = screen.getByRole('button', { name: 'Чат' });
+    await user.click(opener);
+    const chat = screen.getByRole('tab', { name: 'Чат' });
+    expect(chat).toHaveFocus();
+    expect(screen.queryByRole('tab', { name: 'Эмоции' })).toBeNull();
+    await user.type(screen.getByLabelText('Сообщение'), 'текст');
+    await user.click(chat);
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: /Участники/ })).toHaveFocus();
+    expect(chat).toHaveAttribute('tabindex', '-1');
+    await user.keyboard('{End}');
+    expect(chat).toHaveFocus();
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('текст');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(opener).toHaveFocus();
   });
 
   it('сообщения не сохраняются: в хранилищах браузера их нет', async () => {
