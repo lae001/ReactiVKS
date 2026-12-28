@@ -96,8 +96,17 @@ export function reduceEmotions(
   const m = parsed.data;
   if (m.type === 'subscribed') {
     if (m.snapshot.labels.join() !== EMOTION_LABELS.join()) return emptyEmotions();
+    // После переподключения список участников и их согласие могли измениться.
+    const activeIds = new Set(
+      m.snapshot.participants
+        .filter((p) => p.state !== 'no_consent' && p.state !== 'left')
+        .map((p) => p.participant_id),
+    );
     return {
       ...current,
+      history: Object.fromEntries(
+        Object.entries(current.history).filter(([id]) => activeIds.has(id)),
+      ),
       analysis: m.snapshot.analysis.state,
       participants: m.snapshot.participants,
     };
@@ -108,9 +117,12 @@ export function reduceEmotions(
       analysis: m.state,
       participants: current.participants.map((p) => ({ ...p, last: null })),
     };
-  if (m.type === 'participant.status')
+  if (m.type === 'participant.status') {
+    const history = { ...current.history };
+    if (m.state === 'no_consent' || m.state === 'left') delete history[m.participant_id];
     return {
       ...current,
+      history,
       participants: current.participants.some((p) => p.participant_id === m.participant_id)
         ? current.participants.map((p) =>
             p.participant_id === m.participant_id
@@ -128,6 +140,7 @@ export function reduceEmotions(
             },
           ],
     };
+  }
   if (current.analysis === 'off' || current.analysis === 'unavailable') return current;
   const next = {
     ...current,

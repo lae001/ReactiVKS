@@ -43,6 +43,9 @@ it('применяет snapshot и обновления по идентифик�
   );
   expect(revoked.participants[0]?.last).toBeNull();
   expect(revoked.participants[0]?.state).toBe('no_consent');
+  expect(revoked.history.p).toBeUndefined();
+  expect(live.history.p).toHaveLength(1);
+  expect(reduceEmotions(revoked, snapshot, 'm').history.p).toBeUndefined();
   const delayedNoFace = reduceEmotions(
     revoked,
     { ...update, items: [{ participant_id: 'p', state: 'no_face', ts: update.items[0]!.ts }] },
@@ -51,6 +54,25 @@ it('применяет snapshot и обновления по идентифик�
   expect(delayedNoFace.participants[0]?.state).toBe('no_consent');
   expect(reduceEmotions(delayedNoFace, update, 'm').participants[0]?.last).toBeNull();
 });
+it.each(['no_consent', 'left'])(
+  'при переподключении удаляет график участника со статусом %s',
+  (state) => {
+    const live = reduceEmotions(reduceEmotions(emptyEmotions(), snapshot, 'm'), update, 'm');
+    const result = reduceEmotions(
+      live,
+      {
+        ...snapshot,
+        snapshot: {
+          ...snapshot.snapshot,
+          participants: [{ ...snapshot.snapshot.participants[0], state }],
+        },
+      },
+      'm',
+    );
+    expect(result.history.p).toBeUndefined();
+    expect(result.participants[0]?.state).toBe(state);
+  },
+);
 it('игнорирует другую встречу, неизвестный тип и неверные вероятности', () => {
   const initial = reduceEmotions(emptyEmotions(), snapshot, 'm');
   expect(reduceEmotions(initial, update, 'other')).toBe(initial);

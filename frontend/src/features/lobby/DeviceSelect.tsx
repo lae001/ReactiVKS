@@ -40,7 +40,7 @@ export function DeviceSelect({
         disabled={disabled || empty}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'h-9 w-full rounded-md border bg-card px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50',
+          'h-9 w-full rounded-md border bg-card px-3 text-sm disabled:opacity-50',
           // светлый текст на тёмном фоне (#e8eef1 на #121a20 – около 15:1); отключенный список читается (#93a4b0 – около 6,7:1)
           room &&
             'border-room-border bg-room text-room-foreground scheme-dark disabled:text-room-muted disabled:opacity-100',

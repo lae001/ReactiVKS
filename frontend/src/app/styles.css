@@ -136,6 +136,11 @@
   --color-emotion-neutral: var(--emotion-neutral);
 }
 
+/* Переопределение на том же уровне каскада, что и токены :root. */
+html[data-room-page] {
+  --ring: var(--room-foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
