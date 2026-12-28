@@ -1,5 +1,7 @@
 # Приёмочная проверка фронтенда (EMO-121)
 
+[Сверка 37 требований и остаток приёмки на 26 декабря](frontend-audit.md).
+
 ## После слияния PR №37
 
 [Коммит main `ef5a8b4`](https://github.com/lae001/ReactiVKS/commit/ef5a8b45f8486f024171f675aa9fc66211aa193a)

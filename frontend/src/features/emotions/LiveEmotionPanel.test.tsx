@@ -41,14 +41,14 @@ it('сводка учитывает только текущие оценки, п
     },
   ];
   data.history.p = [
-    { ts, confidence: 1 },
+    { ts, confidence: 0.4 },
     { ts, confidence: 1 },
   ];
   const { rerender } = render(<LiveEmotionPanel meetingId="m" data={data} status="Подключено" />);
   expect(screen.getByRole('region', { name: 'Сводка встречи' })).toHaveTextContent(
     'анализируется 1',
   );
-  expect(screen.getByRole('img', { name: /Уверенность/ })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /Уверенность.*40 %.*100 %/ })).toBeInTheDocument();
   rerender(
     <LiveEmotionPanel
       meetingId="m"

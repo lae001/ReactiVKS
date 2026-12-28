@@ -39,12 +39,27 @@ function LobbyShell({ children }: { children: ReactNode }) {
   );
 }
 
-function LobbyMessage({ title, text }: { title: string; text: string }) {
+function LobbyMessage({
+  title,
+  text,
+  onRetry,
+}: {
+  title: string;
+  text: string;
+  onRetry?: () => void;
+}) {
   return (
     <LobbyShell>
       <main className="flex max-w-md flex-1 flex-col justify-center gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-muted-foreground">{text}</p>
+        <p className="text-muted-foreground" role={onRetry ? 'alert' : undefined}>
+          {text}
+        </p>
+        {onRetry && (
+          <Button className="self-start" onClick={onRetry}>
+            Повторить
+          </Button>
+        )}
       </main>
     </LobbyShell>
   );
@@ -99,7 +114,7 @@ export function JoinPage() {
     queryFn: ({ signal }) => meetingsApi.getJoinInfo(inviteCode, signal),
   });
 
-  if (query.isPending) {
+  if (query.isPending || (query.isError && query.isFetching)) {
     return (
       <LobbyShell>
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -113,6 +128,7 @@ export function JoinPage() {
     return (
       <LobbyMessage
         title={notFound ? 'Приглашение не найдено' : 'Не удалось открыть приглашение'}
+        onRetry={notFound ? undefined : () => void query.refetch()}
         text={
           notFound
             ? 'Проверьте ссылку: возможно, в ней опечатка или она устарела. Попросите организатора прислать ее еще раз.'

@@ -100,7 +100,7 @@ export function ChatPanel({
           onChange={(e) => onChange(e.target.value)}
           placeholder="Сообщение всем"
           autoComplete="off"
-          className="h-9 min-w-0 flex-1 rounded-md border border-room-border bg-room-surface px-3 text-sm outline-none placeholder:text-room-muted focus-visible:border-primary"
+          className="h-9 min-w-0 flex-1 rounded-md border border-room-border bg-room-surface px-3 text-sm placeholder:text-room-muted focus-visible:border-ring"
         />
         <Button
           disabled={tooLong || pending || !connected || !text.trim()}

@@ -27,7 +27,7 @@ export function ReactionsPanel({
             if (!blocked) onPick(emoji);
           }}
           className={cn(
-            'grid size-11 place-items-center rounded-lg text-2xl transition-colors hover:bg-room-border focus-visible:bg-room-border focus-visible:outline-2 focus-visible:outline-primary',
+            'grid size-11 place-items-center rounded-lg text-2xl transition-colors hover:bg-room-border focus-visible:bg-room-border focus-visible:outline-2 focus-visible:outline-ring',
             blocked && 'opacity-40 hover:bg-transparent',
           )}
         >

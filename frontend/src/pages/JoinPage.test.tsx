@@ -123,6 +123,25 @@ describe('лобби участника', () => {
   ])('%s – «%s»', async (code, heading) => {
     renderLobby(code);
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull();
+  });
+
+  it('после сетевой ошибки позволяет заново открыть приглашение без перезагрузки', async () => {
+    const user = userEvent.setup();
+    const lookup = vi
+      .spyOn(meetingsApi, 'getJoinInfo')
+      .mockRejectedValueOnce(
+        new ApiError({ status: 0, code: 'network_error', message: 'offline' }),
+      );
+    try {
+      renderLobby('demoended2');
+      await user.click(await screen.findByRole('button', { name: 'Повторить' }));
+      expect(await screen.findByRole('heading', { name: 'Встреча завершена' })).toBeVisible();
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   describe('ошибки POST /join/{invite_code}', () => {

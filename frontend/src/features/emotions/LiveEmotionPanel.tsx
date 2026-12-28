@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiFetch } from '@/shared/api/client';
+import { formatPercent } from '@/shared/lib/format';
 import type { Marker } from '@/shared/api/types';
 import { Button } from '@/shared/ui/button';
 import { EmotionSummary } from './EmotionSummary';
@@ -61,12 +62,12 @@ export function LiveEmotionPanel({
           <article key={p.participant_id} className="rounded-lg border border-room-border p-3">
             <h3 className="wrap-anywhere">{p.display_name}</h3>
             <EmotionIndicator data={p} />
-            {p.last && <ProbabilityBar p={p.last.p} />}
+            {p.state === 'analyzing' && p.last && <ProbabilityBar p={p.last.p} />}
             {points.length > 1 && (
               <svg
                 viewBox="0 0 300 50"
                 role="img"
-                aria-label="Уверенность доминирующей эмоции за последние пять минут"
+                aria-label={`Уверенность доминирующей эмоции за последние пять минут. Первое значение ${formatPercent(points[0]!.confidence)}, последнее ${formatPercent(points.at(-1)!.confidence)}.`}
               >
                 <polyline
                   fill="none"

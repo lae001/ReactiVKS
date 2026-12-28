@@ -223,9 +223,7 @@ export function RoomShell({
           </Badge>
         )}
         {isOrganizer && meeting.invite_url && (
-          <span className="hidden md:block">
-            <CopyLinkButton url={meeting.invite_url} variant="room" label="Пригласить" />
-          </span>
+          <CopyLinkButton url={meeting.invite_url} variant="room" label="Пригласить" compact />
         )}
       </header>
 

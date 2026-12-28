@@ -198,7 +198,7 @@ function NewMeeting({ defaults }: { defaults: Settings }) {
                   <label
                     key={n}
                     className={cn(
-                      'flex h-10 w-14 cursor-pointer items-center justify-center rounded-md border text-sm font-medium transition-colors has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/40',
+                      'flex h-10 w-14 cursor-pointer items-center justify-center rounded-md border text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
                       fps === n
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'bg-card hover:bg-accent',
