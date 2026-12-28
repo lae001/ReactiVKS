@@ -234,3 +234,32 @@ test('320px: навигация с клавиатуры и черновик ча
   await expect(page.getByText('Черновик встречи')).toHaveCount(1);
   await expectFitsWindow(page, 'чат организатора');
 });
+
+test('при запрете буфера обмена организатор может скопировать приглашение вручную', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/room/m-active');
+  const invite = page.getByRole('button', { name: 'Пригласить', exact: true });
+  await invite.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Ссылка-приглашение' });
+  await expect(dialog).toBeVisible();
+  const address = dialog.getByRole('textbox', { name: 'Ссылка на встречу' });
+  await expect(address).toHaveValue(/\/j\/demoactive$/);
+  await expect(address).toBeFocused();
+  expect(
+    await address.evaluate(
+      (el: HTMLInputElement) => el.selectionStart === 0 && el.selectionEnd === el.value.length,
+    ),
+  ).toBe(true);
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(invite).toBeFocused();
+  await expectFitsWindow(page, 'после закрытия приглашения');
+});
